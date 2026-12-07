@@ -280,6 +280,16 @@ impl Profile {
         })
     }
 
+    /// The two 3-byte action fields of a record, `[type][code][extra]`: what the key sends, and the second
+    /// action some key modes use.
+    ///
+    /// # Errors
+    /// If the layer or key slot does not exist.
+    pub fn actions(&self, layer: usize, key: usize) -> Result<[[u8; 3]; 2], ProfileError> {
+        let o = Self::record_offset(layer, key)?;
+        Ok([array(&self.raw[o + 8..]), array(&self.raw[o + 11..])])
+    }
+
     /// Store actuation settings of a key. The values are not checked against the key's travel:
     /// see [`Actuation::check`].
     ///
