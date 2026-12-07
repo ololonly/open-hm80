@@ -28,7 +28,7 @@ export function Diagnostics({ state }: { state: SessionState }) {
         <dt>Firmware requests</dt>
         <dd>{connected ? state.firmwareRequests : '—'}</dd>
         <dt>Stream realignments</dt>
-        <dd>{connected ? state.desyncs : '—'}</dd>
+        <dd>{connected ? (state.desyncs ?? '—') : '—'}</dd>
       </dl>
 
       <h3>Key travel</h3>

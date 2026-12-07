@@ -11,10 +11,19 @@ concurrency:
 
 jobs:
   core:
-    name: Rust core
+    name: Rust (core, serial, desktop app)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The desktop app's build script embeds the frontend, so dist/ must exist before any cargo step.
+      - name: Build the frontend
+        run: |
+          npm ci
+          npm run build
       - name: Format
         run: cargo fmt --all --check
       - name: Lint

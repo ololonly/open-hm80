@@ -15,7 +15,7 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
 | `crates/hm80-serial` | Listen-only serial transport: finds the HM80's port and feeds it to `hm80-core`. Tested on a real HM80 (firmware 2.5.9, Windows 11). |
 | `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
-| Desktop app (Tauri) | Planned: tray, autostart, the Rust core holding the port, the React UI as its window. |
+| `src-tauri` | Desktop app (Tauri 2), listen-only so far: the Rust core holds the port and shows model, firmware and live key travel in the React UI. Not yet tested on hardware. Planned: syncing, tray, autostart. |
 
 The prototype can: connect, read model / firmware / live key travel, import and export `.hmc` profiles, edit
 per-key actuation and rapid trigger, per-layer lighting and a few global settings, and show a packet log.
@@ -40,6 +40,18 @@ program can hold the port.
 npm test          # protocol tests
 npm run build     # static build in dist/, works from any https origin
 ```
+
+## Run the desktop app
+
+Listen-only for now: it reads what the keyboard reports and never writes to it. Close the official HM Driver
+first, tray icon included. Needs Node 22+ and Rust; WebView2 ships with Windows 11.
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+It finds the keyboard by itself and reconnects when it replugs.
 
 ## Test the Rust core
 
@@ -79,6 +91,7 @@ So both implementations are built around not doing either by accident:
 ```
 crates/hm80-core   Rust protocol core (no I/O), the future backend of the desktop app
 crates/hm80-serial listen-only serial port transport for hm80-core
+src-tauri          desktop app: the core on its own thread, publishing snapshots to the React UI
 src/protocol       the same protocol in TypeScript, used by the web prototype
 src/serial         Web Serial transport
 src/session        port + host + profile, published as snapshots for React

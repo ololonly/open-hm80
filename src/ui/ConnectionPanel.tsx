@@ -1,13 +1,27 @@
 import { useState } from 'react';
 import { formatVersion } from '../protocol/constants';
 import type { SessionState } from '../session/session';
-import { session } from '../session/useSession';
+import { desktop, session } from '../session/useSession';
 
 /** Connecting, and the explicit step from listening to syncing, with what that step does spelled out. */
 export function ConnectionPanel({ state }: { state: SessionState }) {
   const [agreedFirmware, setAgreedFirmware] = useState(false);
   const [agreedFactory, setAgreedFactory] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
+  if (desktop) {
+    return (
+      <section className="panel">
+        <h2>{state.phase === 'listening' ? `Listening on ${state.port}` : 'Waiting for the keyboard'}</h2>
+        <p>
+          The desktop app only listens for now: it reads what the keyboard reports and sends it nothing. Profiles,
+          syncing and lighting are not available here yet. It finds the keyboard by itself and reconnects when it
+          replugs.
+        </p>
+        {state.error && <p className="note warn">{state.error}</p>}
+      </section>
+    );
+  }
 
   if (!state.supported) {
     return (
