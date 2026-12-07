@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/ololonly/open-hm80/compare/v0.2.0...v0.3.0) (2026-12-07)
+
+
+### Features
+
+* automatic updates ([64e8164](https://github.com/ololonly/open-hm80/commit/64e8164f793c20bc273564f5ae370795567449f2))
+* automatic updates ([ebe7b78](https://github.com/ololonly/open-hm80/commit/ebe7b789cf01dd6543893b797b26d2c6a81e63f9))
+
+
+### Bug Fixes
+
+* stop keys from driving the desktop window's UI ([54d1438](https://github.com/ololonly/open-hm80/commit/54d1438aa8ac59fa0003108c57009d9d2b2f6dd4))
+* stop keys from driving the desktop window's UI ([102850c](https://github.com/ololonly/open-hm80/commit/102850c2d145756f269b7640e7bd8341483bf7c2))
+
 ## [0.2.0](https://github.com/ololonly/open-hm80/compare/v0.1.0...v0.2.0) (2026-12-07)
 
 
