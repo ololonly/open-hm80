@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { BACKLIGHT_EFFECTS, LIGHTBAR_EFFECTS } from '../protocol/constants';
 import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
@@ -14,6 +14,7 @@ import { byteToHue, hexToHueSat, hsvToHex, hueToByte } from './format';
  */
 export function LightingPanel({ state, layer }: { state: SessionState; layer: number }) {
   const id = useId();
+  const [problem, setProblem] = useState<string | null>(null);
   const struct = state.lighting[layer];
   const globals = state.globals;
 
@@ -22,22 +23,27 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
       <section className="panel">
         <h2>Lighting</h2>
         <p>
-          Lighting is read from the keyboard itself, which only reports it while syncing. Start syncing to see and
-          change it.
+          Lighting is read from the keyboard itself, which only reports it while syncing. It appears here once the
+          keyboard syncs.
         </p>
       </section>
     );
   }
 
+  const report = (sent: Promise<void>) =>
+    void sent.then(
+      () => setProblem(null),
+      (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)),
+    );
   const setLight = (edit: (s: Uint8Array) => void) => {
     const next = struct.slice();
     edit(next);
-    session.setLighting(layer, next);
+    report(session.setLighting(layer, next));
   };
   const setGlobal = (edit: (g: Uint8Array) => void) => {
     const next = globals.slice();
     edit(next);
-    session.setGlobals(next);
+    report(session.setGlobals(next));
   };
   const autoOff = globals[2]! & 0x7f;
 
@@ -120,6 +126,7 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
         <input type="checkbox" checked={globals[3] !== 0} onChange={(e) => setGlobal((g) => (g[3] = e.target.checked ? 1 : 0))} />
         Indicator light on
       </label>
+      {problem && <p className="note warn">{problem}</p>}
     </section>
   );
 }

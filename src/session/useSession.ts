@@ -1,18 +1,23 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { useSyncExternalStore } from 'react';
 import { DesktopSession } from './desktop';
-import { KeyboardSession, type SessionState } from './session';
+import { KeyboardSession, type Session, type SessionState } from './session';
 
-/** Running in the desktop app, which only listens for now. UI that calls {@link session} is not rendered there. */
+/** Running in the desktop app, where the Rust core owns the port and the profile. */
 export const desktop = isTauri();
 
-/** One session for the page: there is one keyboard and one port. */
-const store = desktop ? new DesktopSession() : new KeyboardSession();
-
 /**
- * The Web Serial session and its actions. In the desktop app this is a {@link DesktopSession}, which has none
- * of them: calling one there fails loudly instead of doing nothing.
+ * One session for the page: there is one keyboard and one port. `session` is what every component may use;
+ * `webSession` and `desktopSession` are the same object where it is that kind, for the panels only one has
+ * (connecting and Start/Stop syncing in the browser, pairing in the desktop app).
  */
-export const session = store as KeyboardSession;
+export const [session, webSession, desktopSession]: [Session, KeyboardSession | null, DesktopSession | null] = (() => {
+  if (desktop) {
+    const core = new DesktopSession();
+    return [core, null, core];
+  }
+  const web = new KeyboardSession();
+  return [web, web, null];
+})();
 
-export const useSession = (): SessionState => useSyncExternalStore(store.subscribe, store.getState);
+export const useSession = (): SessionState => useSyncExternalStore(session.subscribe, session.getState);

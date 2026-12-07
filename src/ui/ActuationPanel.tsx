@@ -47,14 +47,13 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
     return v.init !== values.init || v.press !== values.press || v.release !== values.release;
   });
 
-  const apply = () => {
-    session.editProfile((draft) => {
-      for (const key of selected) {
-        draft.set(layer, key, 'init', values.init);
-        draft.set(layer, key, 'press', values.press);
-        draft.set(layer, key, 'release', values.release);
-      }
-    });
+  const apply = async () => {
+    try {
+      await session.setActuation(layer, selected, values);
+    } catch (e) {
+      setApplied(e instanceof Error ? e.message : String(e));
+      return;
+    }
     const sensitive = values.press < 20 || values.release < 20 ? ' Values under 0.20 mm are very sensitive and may chatter.' : '';
     setApplied(
       `Applied to ${selected.length} key${selected.length === 1 ? '' : 's'} on ${profile.name(layer)}. ` +
@@ -97,7 +96,7 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
         ))}
       </div>
       <div className="row">
-        <button className="primary" disabled={!selected.length || problem !== null || !pending} onClick={apply}>
+        <button className="primary" disabled={!selected.length || problem !== null || !pending} onClick={() => void apply()}>
           {selected.length ? `Apply to ${selected.length} selected key${selected.length === 1 ? '' : 's'}` : 'Apply to selected keys'}
         </button>
       </div>

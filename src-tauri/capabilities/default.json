@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window reads the snapshot with get_state and follows the state event.",
+  "description": "The main window follows the state event. The app's own commands need no permission entry; the core validates every call.",
   "windows": ["main"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }
