@@ -13,9 +13,9 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | Part | State |
 | --- | --- |
 | `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
-| `crates/hm80-serial` | Listen-only serial transport: finds the HM80's port and feeds it to `hm80-core`. Tested on a real HM80 (firmware 2.5.9, Windows 11). |
+| `crates/hm80-serial` | Serial transport: finds the HM80's port and feeds it to `hm80-core`. `listen` only reads (tested on a real HM80, firmware 2.5.9, Windows 11); `serve` also writes the packets the `Host` builds (not yet tested on hardware). |
 | `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
-| `src-tauri` | Desktop app (Tauri 2), listen-only so far: the Rust core holds the port and shows model, firmware and live key travel in the React UI. Not yet tested on hardware. Planned: syncing, tray, autostart. |
+| `src-tauri` | Desktop app (Tauri 2): the Rust core holds the port, the profile file and the pairing, and syncs by itself once paired. Listening was tested on hardware; pairing and syncing not yet. Planned: tray, autostart. |
 
 The prototype can: connect, read model / firmware / live key travel, import and export `.hmc` profiles, edit
 per-key actuation and rapid trigger, per-layer lighting and a few global settings, and show a packet log.
@@ -43,15 +43,39 @@ npm run build     # static build in dist/, works from any https origin
 
 ## Run the desktop app
 
-Listen-only for now: it reads what the keyboard reports and never writes to it. Close the official HM Driver
-first, tray icon included. Needs Node 22+ and Rust; WebView2 ships with Windows 11.
+Close the official HM Driver first, tray icon included. Needs Node 22+ and Rust; WebView2 ships with Windows 11.
 
 ```powershell
 npm install
 npm run tauri dev
 ```
 
-It finds the keyboard by itself and reconnects when it replugs.
+It finds the keyboard by itself and reconnects when it replugs. Every connection starts by listening; there are
+no Start/Stop buttons.
+
+**Pairing.** The first time, the app only listens and asks for a profile: import the `.hmc` file of the
+official driver (`Documents\config.m14.hmc`) or a backup. The import waits until you confirm the pairing, which
+shows the keyboard's firmware version and warns that this profile overwrites the keyboard's per-key settings
+(an unverified firmware needs an extra tick). After that the app syncs by itself on every connection, as long as:
+
+- the profile file loads,
+- its layers are the ones confirmed (the app's own edits keep the pairing up to date),
+- the keyboard reports the firmware version the pairing was confirmed for,
+- and that firmware is not 2.5.8, which is reported broken and never paired.
+
+Otherwise it keeps listening and says why: not paired yet, firmware changed, profile missing or unreadable,
+profile changed outside the app, broken firmware, or the connection halted after a firmware request or an
+identity change. A missing or unreadable profile is never replaced by factory defaults or a backup: import one.
+
+**Files.** `%APPDATA%\io.github.ololonly.open-hm80\` (Tauri's app data directory):
+
+- `profile.hmc`: the master copy, in the same format the official driver and the web prototype use.
+- `profile.hmc.1` … `profile.hmc.5`: backups, newest first. One is taken when an import replaces the profile and
+  before the first write of each run, not on every edit.
+- `pairing.json`: the confirmed firmware version and the profile's six layer CRCs.
+
+All of them are written to a temporary file first and then renamed over the old one. If the app stops between
+writing the profile and the pairing, the two no longer match and the app asks again.
 
 ## Test the Rust core
 
@@ -79,22 +103,24 @@ Two properties of the HM80 protocol explain most of the trouble with the stock s
 So both implementations are built around not doing either by accident:
 
 - Connecting only **listens**. In that mode `Host` parses packets and can not produce a reply.
-- **Syncing** is an explicit step. It needs three consistent heartbeats from model `m14a`, a profile you chose,
-  and a confirmation if that profile is the factory default or the firmware version is unverified.
+- **Syncing** is an explicit step. It needs three consistent heartbeats from model `m14a` and a profile you chose.
+  The web prototype asks each time (and once more for the factory default or an unverified firmware); the desktop
+  app asks once, when pairing, and then only syncs while the profile and firmware match what you confirmed.
 - The hello always echoes the version the keyboard itself reported, pinned when syncing starts. If a later
   heartbeat reports another version or model, the app goes silent for that connection instead of echoing it.
 - Firmware requests (`0x14` / `0x15`) are never answered, and seeing one stops all replies.
-- The web prototype does not sync by itself after a reconnect.
+- The web prototype does not sync by itself after a reconnect. The desktop app has no factory profile at all.
 
 ## Layout
 
 ```
 crates/hm80-core   Rust protocol core (no I/O), the future backend of the desktop app
-crates/hm80-serial listen-only serial port transport for hm80-core
-src-tauri          desktop app: the core on its own thread, publishing snapshots to the React UI
+crates/hm80-serial serial port transport for hm80-core: listen (read-only) and serve (writes what Host builds)
+src-tauri          desktop app: the core on its own thread (profile store, pairing, sync), publishing snapshots
+                   to the React UI
 src/protocol       the same protocol in TypeScript, used by the web prototype
 src/serial         Web Serial transport
-src/session        port + host + profile, published as snapshots for React
+src/session        the Session interface: the browser's (port + host + profile) and the desktop app's (core)
 src/ui             components
 tests              vitest suite and the reference vectors shared by both implementations
 scripts            gen_fixtures.py: regenerates the vectors and the factory profile from the reference
