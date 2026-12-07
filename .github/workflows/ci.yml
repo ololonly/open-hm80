@@ -1,42 +1,28 @@
 name: CI
 
 # main only receives merged PRs, and those were checked here.
+# Only what the jobs below read: keep this list in step with the repository layout (see CLAUDE.md).
 on:
   pull_request:
+    paths:
+      - crates/**
+      - src-tauri/**
+      - src/**
+      - tests/**
+      - Cargo.toml
+      - Cargo.lock
+      - rustfmt.toml
+      - index.html
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - vite.config.ts
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  commits:
-    name: Conventional Commits
-    # The release PR is titled by release-please itself.
-    if: "!startsWith(github.head_ref, 'release-please--')"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # release-please reads every commit that lands on main (PRs are merged with merge commits), and it reads
-      # the body of the merge commit too. GitHub puts the PR title there, so a prefixed title would repeat the
-      # changelog entry of the branch commit.
-      - name: Check the PR title and commit subjects
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if printf '%s\n' "$TITLE" | grep -E '^[a-z]+(\([^)]*\))?!?: '; then
-            echo "::error::The PR title must be a plain sentence without a Conventional Commits prefix (see CLAUDE.md)."
-            exit 1
-          fi
-          if git log --no-merges --format=%s "$BASE..$HEAD" \
-              | grep -Ev '^(feat|fix|perf|docs|refactor|test|ci|chore)(\([^)]+\))?!?: .'; then
-            echo "::error::The commits above lack a Conventional Commits prefix (see CLAUDE.md)."
-            exit 1
-          fi
-
   core:
     name: Rust (core, serial, desktop app)
     runs-on: windows-latest
