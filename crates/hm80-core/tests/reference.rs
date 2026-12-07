@@ -2,9 +2,9 @@
 //! (`scripts/gen_fixtures.py`, shared with the TypeScript suite), plus the safety rules of the host.
 
 use hm80_core::{
-    cmd, pkt, Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field, FirmwareVersion,
-    HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError, Realtime, LAYERS,
-    MIN_STABLE_HEARTBEATS, NKEYS, PROFILE_SIZE,
+    cmd, pkt, Action, ActionGroup, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field,
+    FirmwareVersion, HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError,
+    Realtime, CATALOG, LAYERS, MIN_STABLE_HEARTBEATS, NKEYS, PROFILE_SIZE,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -662,4 +662,35 @@ fn factory_bindings_match_the_factory_profile() {
     }
     assert_eq!(KeyBinding::factory(6, 0), Err(ProfileError::NoSuchRecord { layer: 6, key: 0 }));
     assert_eq!(KeyBinding::factory(0, NKEYS), Err(ProfileError::NoSuchRecord { layer: 0, key: NKEYS }));
+}
+
+#[test]
+fn the_catalog_offers_exactly_the_known_actions_with_the_references_names() {
+    let fx = fixtures();
+    let offered: Vec<(Action, &str)> = CATALOG.iter().flat_map(ActionGroup::actions).collect();
+    for kind in 0..=u8::MAX {
+        for code in 0..=u8::MAX {
+            let a = Action([kind, code, 0xff]);
+            let in_catalog = offered.iter().filter(|(o, _)| *o == a).count();
+            // The Fn layer's own Fn key (04 FF) is only ever restored, never offered.
+            let expected = usize::from(a.is_known() && a != Action([4, 0xff, 0xff]));
+            assert_eq!(in_catalog, expected, "{a:?}");
+        }
+    }
+    let mut p = factory();
+    for &(a, name) in &offered {
+        let reference = fx["actions"][a.0[0].to_string()][a.0[1].to_string()].as_str().unwrap_or("Nothing");
+        let reference =
+            if a.0[0] == 0 && (0x84..=0x87).contains(&a.0[1]) { format!("R {reference}") } else { reference.into() };
+        assert_eq!(name, reference, "{a:?}");
+        assert_eq!(a.label(), name);
+        let plain = KeyBinding { action: a, ..KeyBinding::factory(3, 0).unwrap() };
+        p.set_binding(3, 0, plain).unwrap();
+        assert_eq!(p.binding(3, 0).unwrap().action, a);
+    }
+    let names: std::collections::HashSet<_> = offered.iter().map(|(_, name)| name).collect();
+    assert_eq!(names.len(), offered.len(), "every name is unique");
+    assert_eq!(Action([4, 0xff, 0xff]).label(), "Nothing");
+    assert_eq!(Action([3, 13, 0xff]).label(), "03 0D FF", "unknown actions are shown as bytes");
+    assert_eq!(Action([0, 4, 0]).label(), "00 04 00");
 }
