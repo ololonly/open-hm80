@@ -1,7 +1,7 @@
 {
   "name": "open-hm80",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Browser configurator for the SikaKeyb / HEMU Castle HM80 keyboard over Web Serial",
   "license": "MIT",
   "type": "module",
