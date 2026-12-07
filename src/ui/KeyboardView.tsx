@@ -1,8 +1,7 @@
 import { memo } from 'react';
-import type { RealtimeReport } from '../protocol/host';
-import { BOARD_HEIGHT, BOARD_WIDTH, KEYS, SCREEN_RECT, keyTone } from '../protocol/layout';
-import type { Profile } from '../protocol/profile';
+import type { ProfileView, RealtimeReport } from '../session/session';
 import { mm } from './format';
+import { BOARD_HEIGHT, BOARD_WIDTH, KEYS, SCREEN_RECT, keyTone } from './layout';
 
 /** Pixels per key unit in the SVG's own coordinate system. */
 const U = 60;
@@ -10,7 +9,7 @@ const GAP = 5;
 const PAD = 0.4 * U;
 
 interface Props {
-  profile: Profile | null;
+  profile: ProfileView | null;
   layer: number;
   selected: ReadonlySet<number>;
   realtime: RealtimeReport | null;
@@ -53,9 +52,10 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
           const h = U - GAP;
           const isSelected = selected.has(key.index);
           const live = realtime?.key === key.index ? realtime : null;
-          const travel = profile ? profile.get(0, key.index, 'travel') * 10 : 3300; // in micrometers
+          const travel = profile ? profile.keys[0]![key.index]!.travel * 10 : 3300; // in micrometers
           const depth = live ? Math.max(0, Math.min(live.depthUm / travel, 1)) : 0;
-          const value = profile ? mm(profile.get(layer, key.index, 'init') + profile.get(layer, key.index, 'press')) : '';
+          const record = profile?.keys[layer]![key.index]!;
+          const value = record ? mm(record.init + record.press) : '';
           const classes = ['key', `key-${keyTone(key.index)}`, isSelected && 'selected', live?.triggered && 'triggered']
             .filter(Boolean)
             .join(' ');
