@@ -12,7 +12,7 @@ concurrency:
 jobs:
   core:
     name: Rust core
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: Format
