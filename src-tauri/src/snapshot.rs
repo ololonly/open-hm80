@@ -1,5 +1,7 @@
-use hm80_core::{FirmwareVersion, HaltReason, Host};
+use hm80_core::{FirmwareVersion, HaltReason, Host, Mode, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE};
 use serde::Serialize;
+
+use crate::sync::Attention;
 
 /// State of the connection to the keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -12,6 +14,21 @@ pub enum Phase {
     Busy,
     /// Reading what the keyboard sends, writing nothing.
     Listening,
+    /// Answering the keyboard; the stored profile is the master copy of its per-key settings.
+    Active,
+}
+
+/// Whether the stored profile file could be used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProfileStatus {
+    /// It loaded.
+    Ok,
+    /// There is none.
+    #[default]
+    Missing,
+    /// It could not be read or is not an HM80 profile.
+    Corrupt,
 }
 
 /// Live travel of the key that moved last, in micrometers. Mirrors `RealtimeReport` in `src/protocol/host.ts`.
@@ -56,6 +73,26 @@ pub struct Snapshot {
     pub firmware_requests: u64,
     /// Travel of the key that moved last.
     pub realtime: Option<LiveKey>,
+    /// Why the app keeps listening and needs the user, while connected.
+    pub attention: Option<Attention>,
+    /// Per-key records the keyboard downloaded on this connection.
+    pub pulled: u64,
+    /// Per-layer lighting structs as the host has them.
+    pub lighting: [Option<[u8; LIGHTING_SIZE]>; LAYERS],
+    /// The global settings block as the host has it.
+    pub globals: Option<[u8; GLOBALS_SIZE]>,
+    /// Whether lighting and global settings can be changed now: syncing, and the keyboard has reported them.
+    pub live_settings: bool,
+    /// Whether the stored profile file could be used.
+    pub profile_status: ProfileStatus,
+    /// Why the stored profile file could not be used, if it is corrupt.
+    pub profile_error: Option<String>,
+    /// Bumps when the profile `get_profile` returns changes.
+    pub profile_rev: u64,
+    /// Name of the imported file waiting for confirmation.
+    pub pending_import: Option<String>,
+    /// The firmware version the pairing was confirmed for.
+    pub paired_firmware: Option<[u8; 3]>,
 }
 
 impl Snapshot {
@@ -65,13 +102,14 @@ impl Snapshot {
         Self { phase, error, ..Self::default() }
     }
 
-    /// A connection on `port` that is being listened to.
+    /// A connection on `port`. The profile and pairing fields are filled in by `Core::publish`.
     #[must_use]
-    pub fn listening(host: &Host, port: &str) -> Self {
+    pub fn connected(host: &Host, port: &str) -> Self {
         let identity = host.identity();
         let firmware = identity.map(|id| id.firmware);
+        let active = host.mode() == Mode::Active;
         Self {
-            phase: Phase::Listening,
+            phase: if active { Phase::Active } else { Phase::Listening },
             error: None,
             port: Some(port.to_owned()),
             model: identity.map(|id| String::from_utf8_lossy(&id.model).into_owned()),
@@ -91,6 +129,11 @@ impl Snapshot {
                 release_at_um: rt.release_at_um,
                 deepest_um: rt.deepest_um,
             }),
+            pulled: host.pulled(),
+            lighting: *host.lighting(),
+            globals: host.globals().copied(),
+            live_settings: active && host.ready(),
+            ..Self::default()
         }
     }
 }
@@ -117,7 +160,7 @@ mod tests {
         assert_eq!(host.handle(&heartbeat([2, 5, 9], 7, 1500)), None);
         assert_eq!(host.handle(&heartbeat([2, 5, 9], 9, 2000)), None);
 
-        let snap = Snapshot::listening(&host, "COM5");
+        let snap = Snapshot::connected(&host, "COM5");
         assert_eq!(snap.phase, Phase::Listening);
         assert_eq!((snap.port.as_deref(), snap.model.as_deref()), (Some("COM5"), Some("m14a")));
         assert_eq!(snap.firmware, Some([2, 5, 9]));
@@ -132,6 +175,11 @@ mod tests {
         assert_eq!(json["phase"], "listening");
         assert_eq!(json["firmwareKnown"], true);
         assert_eq!(json["realtime"]["depthUm"], 2000);
+        assert_eq!(
+            (json["liveSettings"].clone(), json["lighting"][5].clone()),
+            (false.into(), serde_json::Value::Null)
+        );
+        assert_eq!(json["profileStatus"], "missing");
     }
 
     #[test]
@@ -140,9 +188,26 @@ mod tests {
         host.handle(&heartbeat([2, 5, 8], 0xff, 0));
         host.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
 
-        let snap = Snapshot::listening(&host, "COM5");
+        let snap = Snapshot::connected(&host, "COM5");
         assert!(!snap.firmware_known && snap.firmware_broken);
         assert_eq!((snap.halt, snap.firmware_requests, snap.realtime), (Some("firmware-request"), 1, None));
         assert_eq!(serde_json::to_value(&snap).expect("serializes")["halt"], "firmware-request");
+    }
+
+    #[test]
+    fn attention_is_machine_readable() {
+        let snap = Snapshot {
+            phase: Phase::Active,
+            attention: Some(Attention::FirmwareChanged { paired: [2, 5, 7], current: [2, 5, 9] }),
+            ..Snapshot::default()
+        };
+        let json = serde_json::to_value(&snap).expect("serializes");
+        assert_eq!(json["phase"], "active");
+        assert_eq!(
+            json["attention"],
+            serde_json::json!({ "kind": "firmware-changed", "paired": [2, 5, 7], "current": [2, 5, 9] })
+        );
+        let not_paired = serde_json::to_value(Attention::NotPaired).expect("serializes");
+        assert_eq!(not_paired, serde_json::json!({ "kind": "not-paired" }));
     }
 }

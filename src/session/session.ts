@@ -3,7 +3,7 @@ import {
 } from '../protocol/constants';
 import { Host, type HaltReason, type RealtimeReport } from '../protocol/host';
 import { PacketReader, toHex } from '../protocol/packet';
-import { Profile } from '../protocol/profile';
+import { Profile, type ActuationValues } from '../protocol/profile';
 import { SerialTransport, findGrantedHm80Port, requestHm80Port, serialSupported } from '../serial/transport';
 import {
   loadAcceptedFirmware, loadStoredProfile, storeAcceptedFirmware, storeProfile, type ProfileSource,
@@ -22,6 +22,14 @@ export interface LogEntry {
   direction: 'in' | 'out';
   hex: string;
 }
+
+/**
+ * Why the desktop app keeps listening and needs the user (`Attention` in src-tauri/src/sync.rs).
+ * `halted`: see {@link SessionState.halt}.
+ */
+export type Attention =
+  | { kind: 'not-paired' | 'profile-missing' | 'profile-corrupt' | 'profile-changed' | 'broken-firmware' | 'halted' }
+  | { kind: 'firmware-changed'; paired: FirmwareVersion; current: FirmwareVersion };
 
 export interface SessionState {
   supported: boolean;
@@ -57,7 +65,32 @@ export interface SessionState {
   profileSource: ProfileSource | null;
   /** Bumps on every profile change, for memoization. */
   profileRev: number;
+  /** Desktop app: why it keeps listening and needs the user. Always null in the browser. */
+  attention: Attention | null;
+  /** Desktop app: name of an imported file waiting for the pairing to be confirmed. */
+  pendingImport: string | null;
+  /** Desktop app: the firmware version the pairing was confirmed for. */
+  pairedFirmware: FirmwareVersion | null;
+  /** Desktop app: why the stored profile file could not be used. */
+  profileError: string | null;
   log: readonly LogEntry[];
+}
+
+/** What the UI needs from a session; implemented by the browser's {@link KeyboardSession} and the desktop app's. */
+export interface Session {
+  subscribe(listener: () => void): () => void;
+  getState(): SessionState;
+  /**
+   * Take a .hmc file. In the browser it becomes the profile; in the desktop app it waits for confirmation.
+   * @throws Error with a user-readable message if the file is not an HM80 profile.
+   */
+  importProfile(hmc: Uint8Array, name: string): Promise<void>;
+  /** Set actuation and rapid trigger distances of keys on a layer. @throws Error if refused. */
+  setActuation(layer: number, keys: readonly number[], values: ActuationValues): Promise<void>;
+  /** Write one layer's lighting struct to the keyboard and keep the profile in step. */
+  setLighting(layer: number, struct: Uint8Array): Promise<void>;
+  /** Write the global settings block to the keyboard and keep the profile in step. */
+  setGlobals(block: Uint8Array): Promise<void>;
 }
 
 const LOG_LIMIT = 200;
@@ -66,7 +99,7 @@ const LOG_LIMIT = 200;
  * Owns the port, the protocol state machine and the profile, and publishes immutable snapshots for the UI.
  * Connecting always starts in listen mode; nothing is written until {@link activate} is called.
  */
-export class KeyboardSession {
+export class KeyboardSession implements Session {
   private transport: SerialTransport | null = null;
   private host: Host | null = null;
   private reader = new PacketReader();
@@ -198,8 +231,27 @@ export class KeyboardSession {
     this.setProfile(draft, this.profileSource);
   }
 
+  async importProfile(hmc: Uint8Array): Promise<void> {
+    this.setProfile(Profile.fromHmc(hmc), 'imported');
+  }
+
+  async exportProfile(): Promise<Uint8Array> {
+    if (!this.profile) throw new Error('There is no profile to export.');
+    return this.profile.toHmc();
+  }
+
+  async setActuation(layer: number, keys: readonly number[], values: ActuationValues): Promise<void> {
+    this.editProfile((draft) => {
+      for (const key of keys) {
+        draft.set(layer, key, 'init', values.init);
+        draft.set(layer, key, 'press', values.press);
+        draft.set(layer, key, 'release', values.release);
+      }
+    });
+  }
+
   /** Write one layer's lighting struct to the keyboard and keep the profile in step. */
-  setLighting(layer: number, struct: Uint8Array): void {
+  async setLighting(layer: number, struct: Uint8Array): Promise<void> {
     const host = this.host;
     if (!host || this.phase !== 'active' || !host.ready) return;
     host.lighting[layer] = struct.slice();
@@ -208,7 +260,7 @@ export class KeyboardSession {
   }
 
   /** Write the global settings block to the keyboard and keep the profile in step. */
-  setGlobals(block: Uint8Array): void {
+  async setGlobals(block: Uint8Array): Promise<void> {
     const host = this.host;
     if (!host || this.phase !== 'active' || !host.ready) return;
     host.globals = block.slice();
@@ -314,6 +366,10 @@ export class KeyboardSession {
       profile: this.profile,
       profileSource: this.profileSource,
       profileRev: this.profileRev,
+      attention: null,
+      pendingImport: null,
+      pairedFirmware: null,
+      profileError: null,
       log: this.log,
     };
   }

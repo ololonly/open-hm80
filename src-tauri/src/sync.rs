@@ -1,0 +1,755 @@
+//! When the app syncs with the keyboard, and the state shared by the connection loop and the commands.
+//!
+//! Everything that changes the profile, the pairing record or the host goes through [`Core`], behind one
+//! mutex. The connection loop calls [`Core::turn`] after every read; commands only change `Core`, and the next
+//! turn (at most 200 ms later, the port's read timeout) hands the result to the host.
+
+use hm80_core::{
+    ActivationBlocker, Actuation, ActuationProblem, Field, FirmwareVersion, Host, Identity, Mode, Profile,
+    GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NKEYS,
+};
+use hm80_serial::Outgoing;
+use serde::Serialize;
+
+use crate::snapshot::{ProfileStatus, Snapshot};
+use crate::store::{Loaded, Pairing, Store};
+
+/// Why the app keeps listening and needs the user. Serialized as `{ "kind": "not-paired", ... }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Attention {
+    /// No pairing was confirmed yet.
+    NotPaired,
+    /// The keyboard runs another firmware than the one the pairing was confirmed for.
+    FirmwareChanged {
+        /// The firmware at confirmation.
+        paired: [u8; 3],
+        /// The firmware the keyboard reports now.
+        current: [u8; 3],
+    },
+    /// There is no profile file.
+    ProfileMissing,
+    /// The profile file cannot be read or is not an HM80 profile.
+    ProfileCorrupt,
+    /// The profile file's layers differ from the confirmed ones: it was changed outside the app.
+    ProfileChanged,
+    /// The firmware is the build reported as broken; pairing is refused.
+    BrokenFirmware,
+    /// The host stopped for this connection (firmware request or identity change; see `halt`).
+    Halted,
+}
+
+/// What to do with a connection whose host is listening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision<'a> {
+    /// Start answering with this profile.
+    Activate(&'a Profile),
+    /// Not enough heartbeats yet; nothing to tell the user.
+    Wait,
+    /// Keep listening and tell the user why.
+    Listen(Attention),
+}
+
+/// Whether to activate: only for a profile file that loaded, whose layers and the keyboard's firmware are the ones
+/// the user confirmed, and never for the broken firmware or a halted host.
+#[must_use]
+pub fn decide<'a>(
+    profile: &'a Loaded,
+    pairing: Option<&Pairing>,
+    identity: Option<Identity>,
+    blocker: Option<ActivationBlocker>,
+) -> Decision<'a> {
+    let firmware = match (blocker, identity) {
+        (Some(ActivationBlocker::Halted(_)), _) => return Decision::Listen(Attention::Halted),
+        (None, Some(identity)) => identity.firmware,
+        _ => return Decision::Wait,
+    };
+    if firmware.is_broken() {
+        return Decision::Listen(Attention::BrokenFirmware);
+    }
+    let profile = match profile {
+        Loaded::Ok(profile) => profile,
+        Loaded::Missing => return Decision::Listen(Attention::ProfileMissing),
+        Loaded::Corrupt(_) => return Decision::Listen(Attention::ProfileCorrupt),
+    };
+    let Some(pairing) = pairing else { return Decision::Listen(Attention::NotPaired) };
+    if pairing.firmware != firmware.0 {
+        return Decision::Listen(Attention::FirmwareChanged { paired: pairing.firmware, current: firmware.0 });
+    }
+    if pairing.crcs != profile.crcs() {
+        return Decision::Listen(Attention::ProfileChanged);
+    }
+    Decision::Activate(profile)
+}
+
+/// What the last turn saw of the connection, for commands that depend on it.
+#[derive(Debug, Clone, Copy)]
+struct Link {
+    firmware: Option<FirmwareVersion>,
+    blocker: Option<ActivationBlocker>,
+    active: bool,
+    ready: bool,
+}
+
+/// An imported profile waiting for confirmation.
+#[derive(Debug)]
+struct Pending {
+    profile: Profile,
+    name: String,
+}
+
+/// The profile, the pairing and what is queued for the keyboard.
+#[derive(Debug)]
+pub struct Core {
+    store: Store,
+    profile: Loaded,
+    pairing: Option<Pairing>,
+    pending: Option<Pending>,
+    profile_rev: u64,
+    link: Option<Link>,
+    attention: Option<Attention>,
+    /// The last failure to save what the keyboard reported.
+    problem: Option<String>,
+    lighting: [Option<[u8; LIGHTING_SIZE]>; LAYERS],
+    globals: Option<[u8; GLOBALS_SIZE]>,
+    snapshot: Snapshot,
+    sent: Option<Snapshot>,
+}
+
+fn save_failed(e: &std::io::Error) -> String {
+    format!("Could not save to the app's data folder: {e}.")
+}
+
+fn describe(problem: ActuationProblem) -> String {
+    let mm = |v: u16| format!("{:.2}", f64::from(v) / 100.0);
+    match problem {
+        ActuationProblem::TooShallow => {
+            "Actuation and reset must be at least 0.01 mm, and initial + actuation at least 0.10 mm.".into()
+        }
+        ActuationProblem::TriggerBeyondTravel { depth, travel } => {
+            format!("Initial + actuation is {} mm, deeper than the key travel ({} mm).", mm(depth), mm(travel))
+        }
+        ActuationProblem::ResetBeyondTravel { release, travel } => {
+            format!("Reset is {} mm, deeper than the key travel ({} mm).", mm(release), mm(travel))
+        }
+    }
+}
+
+impl Core {
+    /// Load the profile and the pairing record from `store`.
+    #[must_use]
+    pub fn new(store: Store) -> Self {
+        Self {
+            profile: store.load_profile(),
+            pairing: store.load_pairing(),
+            store,
+            pending: None,
+            profile_rev: 0,
+            link: None,
+            attention: None,
+            problem: None,
+            lighting: [None; LAYERS],
+            globals: None,
+            snapshot: Snapshot::default(),
+            sent: None,
+        }
+    }
+
+    /// One turn of the connection loop: activate if [`decide`] allows it, hand the host the current profile and
+    /// queued settings, and fold what the keyboard reported into the profile.
+    pub fn turn(&mut self, host: &mut Host) -> Outgoing {
+        let mut out = Outgoing::default();
+        self.attention = None;
+        if host.mode() == Mode::Listen {
+            match decide(&self.profile, self.pairing.as_ref(), host.identity(), host.activation_blocker()) {
+                Decision::Activate(profile) => {
+                    // decide() saw no blocker, so activation succeeds.
+                    let _ = host.activate(profile.clone());
+                }
+                Decision::Wait => {}
+                Decision::Listen(reason) => self.attention = Some(reason),
+            }
+        }
+        if host.mode() == Mode::Active {
+            if let Loaded::Ok(profile) = &self.profile {
+                if host.profile() != Some(profile) {
+                    host.set_profile(profile.clone());
+                }
+            }
+            for (layer, lighting) in self.lighting.iter_mut().enumerate() {
+                if let Some(lighting) = lighting.take() {
+                    host.set_lighting(layer, lighting);
+                    out.lighting = true;
+                }
+            }
+            if let Some(globals) = self.globals.take() {
+                host.set_globals(globals);
+                out.globals = true;
+            }
+            // After the queue, so a change made here is not undone by the keyboard's older report.
+            self.problem = self.adopt(host).err();
+        } else {
+            self.lighting = [None; LAYERS];
+            self.globals = None;
+        }
+        self.link = Some(Link {
+            firmware: host.identity().map(|id| id.firmware),
+            blocker: host.activation_blocker(),
+            active: host.mode() == Mode::Active,
+            ready: host.ready(),
+        });
+        out
+    }
+
+    /// The connection ended: nothing is connected, nothing stays queued.
+    pub fn disconnected(&mut self) {
+        self.link = None;
+        self.attention = None;
+        self.lighting = [None; LAYERS];
+        self.globals = None;
+    }
+
+    /// The keyboard is the authority for lighting and global settings (it changes them with Fn shortcuts), so
+    /// the profile follows what it reports.
+    fn adopt(&mut self, host: &Host) -> Result<(), String> {
+        let (Loaded::Ok(current), Some(globals), true) = (&self.profile, host.globals(), host.ready()) else {
+            return Ok(());
+        };
+        let lighting = host.lighting();
+        if *globals == current.globals() && (0..LAYERS).all(|layer| lighting[layer] == current.lighting(layer).ok()) {
+            return Ok(());
+        }
+        let mut draft = current.clone();
+        for (layer, struct_) in lighting.iter().enumerate() {
+            if let Some(struct_) = struct_ {
+                draft.set_lighting(layer, *struct_).map_err(|e| e.to_string())?;
+            }
+        }
+        draft.set_globals(*globals);
+        self.commit(draft)
+    }
+
+    /// Save an edited profile and keep the pairing in step, so the app's own edits stay paired.
+    fn commit(&mut self, profile: Profile) -> Result<(), String> {
+        self.store.save_profile(&profile, false).map_err(|e| save_failed(&e))?;
+        let crcs = profile.crcs();
+        self.profile = Loaded::Ok(profile);
+        self.profile_rev += 1;
+        if let Some(paired) = self.pairing.filter(|p| p.crcs != crcs) {
+            let pairing = Pairing::new(FirmwareVersion(paired.firmware), crcs);
+            self.store.save_pairing(&pairing).map_err(|e| save_failed(&e))?;
+            self.pairing = Some(pairing);
+        }
+        Ok(())
+    }
+
+    /// Keep a parsed `.hmc` file as the pending profile. It replaces nothing until the pairing is confirmed.
+    ///
+    /// # Errors
+    /// If the file is not an HM80 profile.
+    pub fn import(&mut self, hmc: &[u8], name: &str) -> Result<(), String> {
+        let profile = Profile::from_hmc(hmc).map_err(|e| format!("Could not import {name}: {e}."))?;
+        self.pending = Some(Pending { profile, name: name.chars().take(120).collect() });
+        self.profile_rev += 1;
+        Ok(())
+    }
+
+    /// Drop the pending profile.
+    pub fn discard_import(&mut self) {
+        if self.pending.take().is_some() {
+            self.profile_rev += 1;
+        }
+    }
+
+    /// Make the pending profile (or else the stored one) the master copy for the keyboard's current firmware.
+    /// Writes the profile (with a backup), then the pairing record; the next turn activates. If the app stops
+    /// between the two writes, the record does not match and the user is asked again.
+    ///
+    /// # Errors
+    /// If the keyboard is not connected and stable, its firmware is broken or differs from `firmware` (the
+    /// version the user was shown), there is no profile, or a write fails.
+    pub fn confirm_pairing(&mut self, firmware: [u8; 3]) -> Result<(), String> {
+        let link = self.link.ok_or("The keyboard is not connected.")?;
+        if let Some(blocker) = link.blocker {
+            return Err(format!("Pairing is not possible right now: {blocker}."));
+        }
+        let current = link.firmware.ok_or("No heartbeat from the keyboard yet.")?;
+        if current.is_broken() {
+            return Err(format!("Firmware {current} is reported broken. Pairing is refused."));
+        }
+        if current.0 != firmware {
+            return Err(format!(
+                "The keyboard now reports firmware {current}, not {}. Read the notice again and confirm.",
+                FirmwareVersion(firmware)
+            ));
+        }
+        let (profile, replaced) = match (&self.pending, &self.profile) {
+            (Some(pending), _) => (pending.profile.clone(), true),
+            (None, Loaded::Ok(stored)) => (stored.clone(), false),
+            (None, _) => return Err("Import a profile first.".into()),
+        };
+        self.store.save_profile(&profile, replaced).map_err(|e| save_failed(&e))?;
+        let pairing = Pairing::new(current, profile.crcs());
+        self.profile = Loaded::Ok(profile);
+        self.pending = None;
+        self.profile_rev += 1;
+        self.store.save_pairing(&pairing).map_err(|e| save_failed(&e))?;
+        self.pairing = Some(pairing);
+        Ok(())
+    }
+
+    /// The profile to show: the pending import if there is one, else the stored profile.
+    #[must_use]
+    pub fn shown_profile(&self) -> Option<Vec<u8>> {
+        match (&self.pending, &self.profile) {
+            (Some(pending), _) => Some(pending.profile.to_hmc()),
+            (None, Loaded::Ok(stored)) => Some(stored.to_hmc()),
+            (None, _) => None,
+        }
+    }
+
+    /// The stored profile as a `.hmc` file.
+    ///
+    /// # Errors
+    /// If there is no stored profile.
+    pub fn export(&self) -> Result<Vec<u8>, String> {
+        match &self.profile {
+            Loaded::Ok(stored) => Ok(stored.to_hmc()),
+            _ => Err("There is no stored profile to export.".into()),
+        }
+    }
+
+    fn edit(&mut self, change: impl FnOnce(&mut Profile) -> Result<(), String>) -> Result<(), String> {
+        if !self.link.is_some_and(|link| link.active) {
+            return Err("Settings can only be changed while the keyboard syncs.".into());
+        }
+        if self.pending.is_some() {
+            return Err("Confirm or discard the imported profile first.".into());
+        }
+        let Loaded::Ok(current) = &self.profile else { return Err("There is no stored profile.".into()) };
+        let mut draft = current.clone();
+        change(&mut draft)?;
+        if draft == *current {
+            return Ok(());
+        }
+        self.commit(draft)
+    }
+
+    /// Set actuation and rapid trigger distances of `keys` on `layer`, checked against each key's travel.
+    ///
+    /// # Errors
+    /// If not syncing, a key or the layer does not exist, or the values do not fit a key.
+    pub fn set_actuation(&mut self, layer: usize, keys: &[usize], values: Actuation) -> Result<(), String> {
+        if keys.is_empty() {
+            return Err("Select at least one key.".into());
+        }
+        self.edit(|draft| {
+            for &key in keys {
+                if key >= NKEYS {
+                    return Err(format!("There is no key {key}."));
+                }
+                let travel = draft.get(0, key, Field::Travel).map_err(|e| e.to_string())?;
+                values.check(travel).map_err(describe)?;
+                draft.set_actuation(layer, key, values).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Write one layer's lighting struct to the keyboard and keep the profile in step.
+    ///
+    /// # Errors
+    /// If not syncing, the keyboard has not reported its lighting yet, or the layer does not exist.
+    pub fn set_lighting(&mut self, layer: usize, lighting: [u8; LIGHTING_SIZE]) -> Result<(), String> {
+        self.require_live()?;
+        self.edit(|draft| draft.set_lighting(layer, lighting).map_err(|e| e.to_string()))?;
+        self.lighting[layer] = Some(lighting);
+        Ok(())
+    }
+
+    /// Write the global settings block to the keyboard and keep the profile in step.
+    ///
+    /// # Errors
+    /// If not syncing or the keyboard has not reported its settings yet.
+    pub fn set_globals(&mut self, globals: [u8; GLOBALS_SIZE]) -> Result<(), String> {
+        self.require_live()?;
+        self.edit(|draft| {
+            draft.set_globals(globals);
+            Ok(())
+        })?;
+        self.globals = Some(globals);
+        Ok(())
+    }
+
+    fn require_live(&self) -> Result<(), String> {
+        match self.link {
+            Some(Link { active: true, ready: true, .. }) => Ok(()),
+            _ => Err("Lighting can only be changed while the keyboard syncs and has reported it.".into()),
+        }
+    }
+
+    /// Complete `snapshot` with the profile and pairing state and keep it as the latest. Returns it if it
+    /// differs from the last one returned, to be emitted.
+    pub fn publish(&mut self, mut snapshot: Snapshot) -> Option<Snapshot> {
+        snapshot.attention = self.attention;
+        (snapshot.profile_status, snapshot.profile_error) = match &self.profile {
+            Loaded::Ok(_) => (ProfileStatus::Ok, None),
+            Loaded::Missing => (ProfileStatus::Missing, None),
+            Loaded::Corrupt(e) => (ProfileStatus::Corrupt, Some(e.clone())),
+        };
+        snapshot.profile_rev = self.profile_rev;
+        snapshot.pending_import = self.pending.as_ref().map(|p| p.name.clone());
+        snapshot.paired_firmware = self.pairing.map(|p| p.firmware);
+        if let Some(problem) = &self.problem {
+            snapshot.error = Some(problem.clone());
+        }
+        self.snapshot = snapshot.clone();
+        changed(&mut self.sent, &snapshot).then_some(snapshot)
+    }
+
+    /// [`Core::publish`] the latest snapshot again, after a command changed the profile state.
+    pub fn republish(&mut self) -> Option<Snapshot> {
+        self.publish(self.snapshot.clone())
+    }
+
+    /// The latest snapshot, for a window that just opened.
+    #[must_use]
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+}
+
+/// True when `snapshot` differs from the last one sent, and then remembers it. A snapshot changes when a packet
+/// arrives or a command runs, so the emit rate is bounded by the keyboard's heartbeat (about 33 Hz).
+fn changed(sent: &mut Option<Snapshot>, snapshot: &Snapshot) -> bool {
+    let due = sent.as_ref() != Some(snapshot);
+    if due {
+        *sent = Some(snapshot.clone());
+    }
+    due
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::snapshot::Phase;
+    use crate::store::tests::{profile, temp_dir};
+    use hm80_core::{cmd, pkt, HaltReason, Packet, BROKEN_FIRMWARE, MIN_STABLE_HEARTBEATS, MODEL};
+
+    const FW: FirmwareVersion = FirmwareVersion([2, 5, 9]);
+
+    #[allow(clippy::unnecessary_wraps)] // the shape decide() takes
+    fn identity(firmware: FirmwareVersion) -> Option<Identity> {
+        Some(Identity { model: MODEL, firmware })
+    }
+
+    fn paired(p: &Profile, firmware: FirmwareVersion) -> Pairing {
+        Pairing::new(firmware, p.crcs())
+    }
+
+    #[test]
+    fn decides_like_the_table() {
+        let ok = Loaded::Ok(profile(100));
+        let p = profile(100);
+        let pairing = paired(&p, FW);
+        let listen = |reason| Decision::Listen(reason);
+
+        assert_eq!(decide(&ok, Some(&pairing), identity(FW), None), Decision::Activate(&p), "all good");
+        assert_eq!(decide(&Loaded::Missing, Some(&pairing), identity(FW), None), listen(Attention::ProfileMissing));
+        assert_eq!(
+            decide(&Loaded::Corrupt("bad".into()), Some(&pairing), identity(FW), None),
+            listen(Attention::ProfileCorrupt)
+        );
+        assert_eq!(decide(&ok, None, identity(FW), None), listen(Attention::NotPaired));
+        assert_eq!(
+            decide(&Loaded::Ok(profile(101)), Some(&pairing), identity(FW), None),
+            listen(Attention::ProfileChanged),
+            "CRC mismatch"
+        );
+        assert_eq!(
+            decide(&ok, Some(&pairing), identity(FirmwareVersion([2, 5, 7])), None),
+            listen(Attention::FirmwareChanged { paired: [2, 5, 9], current: [2, 5, 7] })
+        );
+        let broken = paired(&p, BROKEN_FIRMWARE);
+        assert_eq!(
+            decide(&ok, Some(&broken), identity(BROKEN_FIRMWARE), None),
+            listen(Attention::BrokenFirmware),
+            "even when paired with it"
+        );
+        for reason in [HaltReason::FirmwareRequest, HaltReason::IdentityChanged] {
+            assert_eq!(
+                decide(&ok, Some(&pairing), identity(FW), Some(ActivationBlocker::Halted(reason))),
+                listen(Attention::Halted)
+            );
+        }
+        for blocker in [ActivationBlocker::NoHeartbeat, ActivationBlocker::Unstable] {
+            assert_eq!(decide(&ok, Some(&pairing), identity(FW), Some(blocker)), Decision::Wait);
+        }
+        assert_eq!(decide(&ok, Some(&pairing), None, None), Decision::Wait);
+    }
+
+    #[test]
+    fn unknown_firmware_can_be_paired() {
+        let p = profile(100);
+        let unknown = FirmwareVersion([9, 9, 9]);
+        assert!(!unknown.is_known());
+        assert_eq!(
+            decide(&Loaded::Ok(p.clone()), Some(&paired(&p, unknown)), identity(unknown), None),
+            Decision::Activate(&p)
+        );
+    }
+
+    fn heartbeat(firmware: FirmwareVersion) -> Packet {
+        let mut body = [0; 31];
+        body[0] = cmd::HEARTBEAT;
+        body[1..5].copy_from_slice(&MODEL);
+        body[6..9].copy_from_slice(&firmware.0);
+        body[10] = 0xff;
+        pkt(&body)
+    }
+
+    /// A host that has seen enough heartbeats, and the keyboard's lighting and globals push.
+    fn stable_host(firmware: FirmwareVersion) -> Host {
+        let mut host = Host::new();
+        for _ in 0..MIN_STABLE_HEARTBEATS {
+            host.handle(&heartbeat(firmware));
+        }
+        let p = profile(100);
+        for layer in 0..LAYERS {
+            let mut body = vec![cmd::LIGHTING, u8::try_from(layer).expect("small")];
+            body.extend(p.lighting(layer).expect("a layer"));
+            host.handle(&pkt(&body));
+        }
+        let mut body = vec![cmd::GLOBALS];
+        body.extend(p.globals());
+        host.handle(&pkt(&body));
+        host
+    }
+
+    fn core(name: &str) -> (Core, std::path::PathBuf) {
+        let dir = temp_dir(name);
+        (Core::new(Store::new(dir.clone())), dir)
+    }
+
+    #[test]
+    fn first_run_listens_until_an_import_is_confirmed() {
+        let (mut core, dir) = core("first-run");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        assert_eq!((host.mode(), core.attention), (Mode::Listen, Some(Attention::ProfileMissing)));
+        assert!(core.set_actuation(0, &[0], Actuation { init: 0, press: 50, release: 50 }).is_err(), "not active");
+
+        assert!(core.import(b"junk", "junk.hmc").is_err());
+        core.import(&profile(100).to_hmc(), "mine.hmc").expect("a valid profile");
+        core.turn(&mut host);
+        assert_eq!(host.mode(), Mode::Listen, "importing never activates");
+        assert_eq!(core.shown_profile(), Some(profile(100).to_hmc()), "the pending profile is shown");
+        assert!(core.export().is_err(), "nothing is stored yet");
+
+        core.confirm_pairing(FW.0).expect("connected and stable");
+        assert_eq!(Store::new(dir.clone()).load_profile(), Loaded::Ok(profile(100)));
+        assert_eq!(Store::new(dir).load_pairing(), Some(paired(&profile(100), FW)));
+        core.turn(&mut host);
+        assert_eq!((host.mode(), core.attention), (Mode::Active, None));
+        assert_eq!(host.profile(), Some(&profile(100)));
+    }
+
+    #[test]
+    fn a_paired_profile_syncs_by_itself_on_the_next_run() {
+        let (mut core, dir) = core("next-run");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        core.import(&profile(100).to_hmc(), "mine.hmc").expect("valid");
+        core.confirm_pairing(FW.0).expect("confirmed");
+
+        let mut next = Core::new(Store::new(dir));
+        let mut host = stable_host(FW);
+        next.turn(&mut host);
+        assert_eq!(host.mode(), Mode::Active);
+    }
+
+    #[test]
+    fn confirmation_is_refused_when_unsafe() {
+        let (mut core, _) = core("refused");
+        core.import(&profile(100).to_hmc(), "mine.hmc").expect("valid");
+        assert!(core.confirm_pairing(FW.0).unwrap_err().contains("not connected"));
+
+        let mut unstable = Host::new();
+        unstable.handle(&heartbeat(FW));
+        core.turn(&mut unstable);
+        assert!(core.confirm_pairing(FW.0).unwrap_err().contains("consistent"));
+
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        assert!(core.confirm_pairing([2, 5, 7]).unwrap_err().contains("2.5.9"), "the dialog showed another version");
+
+        let mut broken = stable_host(BROKEN_FIRMWARE);
+        core.turn(&mut broken);
+        assert!(core.confirm_pairing(BROKEN_FIRMWARE.0).unwrap_err().contains("broken"));
+        assert_eq!(core.attention, Some(Attention::BrokenFirmware));
+
+        let mut halted = stable_host(FW);
+        halted.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
+        core.turn(&mut halted);
+        assert!(core.confirm_pairing(FW.0).is_err());
+        assert_eq!(core.attention, Some(Attention::Halted));
+        assert_eq!(core.shown_profile(), Some(profile(100).to_hmc()), "the import is still pending");
+    }
+
+    #[test]
+    fn a_crash_between_the_two_writes_asks_again() {
+        let (mut core, dir) = core("crash");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        core.confirm_pairing(FW.0).expect("confirmed");
+        // A second confirmation that got as far as the profile file.
+        Store::new(dir.clone()).save_profile(&profile(200), true).expect("saves");
+
+        let mut next = Core::new(Store::new(dir));
+        let mut host = stable_host(FW);
+        next.turn(&mut host);
+        assert_eq!((host.mode(), next.attention), (Mode::Listen, Some(Attention::ProfileChanged)));
+    }
+
+    #[test]
+    fn a_firmware_change_asks_again_and_reconfirms_the_stored_profile() {
+        let (mut core, dir) = core("firmware-change");
+        let mut host = stable_host(FirmwareVersion([2, 5, 7]));
+        core.turn(&mut host);
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        core.confirm_pairing([2, 5, 7]).expect("confirmed");
+
+        let mut core = Core::new(Store::new(dir.clone()));
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        assert_eq!(core.attention, Some(Attention::FirmwareChanged { paired: [2, 5, 7], current: FW.0 }));
+        assert_eq!(host.mode(), Mode::Listen);
+        core.confirm_pairing(FW.0).expect("the stored profile is confirmed again");
+        core.turn(&mut host);
+        assert_eq!(host.mode(), Mode::Active);
+        assert_eq!(Store::new(dir).load_pairing().map(|p| p.firmware), Some(FW.0));
+    }
+
+    #[test]
+    fn missing_or_corrupt_files_keep_listening() {
+        let (mut core, dir) = core("corrupt");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        core.confirm_pairing(FW.0).expect("confirmed");
+
+        std::fs::write(dir.join("profile.hmc"), b"garbage").expect("writes");
+        let mut corrupt = Core::new(Store::new(dir.clone()));
+        let mut host = stable_host(FW);
+        corrupt.turn(&mut host);
+        assert_eq!((host.mode(), corrupt.attention), (Mode::Listen, Some(Attention::ProfileCorrupt)));
+        assert!(corrupt.confirm_pairing(FW.0).unwrap_err().contains("Import"), "only an import helps");
+        let snapshot = corrupt.publish(Snapshot::default()).expect("first");
+        assert_eq!(snapshot.profile_status, ProfileStatus::Corrupt);
+        assert!(snapshot.profile_error.is_some());
+
+        std::fs::remove_file(dir.join("profile.hmc")).expect("removes");
+        let mut missing = Core::new(Store::new(dir));
+        missing.turn(&mut host);
+        assert_eq!((host.mode(), missing.attention), (Mode::Listen, Some(Attention::ProfileMissing)));
+    }
+
+    fn active_core(name: &str) -> (Core, Host, std::path::PathBuf) {
+        let (mut core, dir) = core(name);
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        core.confirm_pairing(FW.0).expect("confirmed");
+        core.turn(&mut host);
+        assert_eq!(host.mode(), Mode::Active);
+        (core, host, dir)
+    }
+
+    #[test]
+    fn edits_are_saved_handed_to_the_host_and_stay_paired() {
+        let (mut core, mut host, dir) = active_core("edits");
+        let values = Actuation { init: 5, press: 15, release: 12 };
+        assert!(core.set_actuation(0, &[3, 84], values).unwrap_err().contains("no key 84"));
+        assert!(core.set_actuation(6, &[3], values).is_err(), "no layer 6");
+        assert!(core.set_actuation(0, &[3], Actuation { init: 0, press: 5, release: 5 }).unwrap_err().contains("0.10"));
+        assert_eq!(host.profile(), Some(&profile(100)), "refused edits change nothing");
+
+        core.set_actuation(1, &[3, 4], values).expect("valid");
+        core.turn(&mut host);
+        let edited = host.profile().expect("active").clone();
+        assert_eq!(edited.actuation(1, 4), Ok(values));
+        assert_eq!(Store::new(dir.clone()).load_profile(), Loaded::Ok(edited.clone()));
+        assert_eq!(Store::new(dir.clone()).load_pairing().map(|p| p.crcs), Some(edited.crcs()));
+
+        let mut next = Core::new(Store::new(dir));
+        let mut host = stable_host(FW);
+        next.turn(&mut host);
+        assert_eq!(host.mode(), Mode::Active, "the app's own edits stay paired");
+    }
+
+    #[test]
+    fn edits_wait_for_a_pending_import() {
+        let (mut core, _, _) = active_core("pending-edit");
+        core.import(&profile(300).to_hmc(), "b.hmc").expect("valid");
+        assert!(core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).is_err());
+        core.discard_import();
+        core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).expect("no import pending");
+    }
+
+    #[test]
+    fn lighting_and_globals_are_queued_for_the_host_and_kept_in_the_profile() {
+        let (mut core, mut host, dir) = active_core("lighting");
+        core.set_lighting(2, [0x93, 10, 200, 128, 60]).expect("live");
+        let mut globals = profile(100).globals();
+        globals[3] ^= 1;
+        core.set_globals(globals).expect("live");
+        assert!(core.set_lighting(6, [0; LIGHTING_SIZE]).is_err());
+
+        let out = core.turn(&mut host);
+        assert_eq!(out, Outgoing { lighting: true, globals: true });
+        assert_eq!(host.lighting()[2], Some([0x93, 10, 200, 128, 60]));
+        assert_eq!(host.globals(), Some(&globals));
+        let stored = Store::new(dir).load_profile();
+        let Loaded::Ok(stored) = stored else { panic!("stored") };
+        assert_eq!((stored.lighting(2), stored.globals()), (Ok([0x93, 10, 200, 128, 60]), globals));
+        assert_eq!(core.turn(&mut host), Outgoing::default(), "sent once");
+    }
+
+    #[test]
+    fn the_keyboards_own_lighting_changes_are_adopted() {
+        let (mut core, mut host, dir) = active_core("adopt");
+        host.handle(&pkt(&[cmd::LIGHTING, 4, 1, 2, 3, 4, 5]));
+        let mut globals = vec![cmd::GLOBALS, 3];
+        globals.extend([0; GLOBALS_SIZE - 1]);
+        host.handle(&pkt(&globals));
+        core.turn(&mut host);
+        let Loaded::Ok(stored) = Store::new(dir.clone()).load_profile() else { panic!("stored") };
+        assert_eq!((stored.lighting(4), stored.globals()[0]), (Ok([1, 2, 3, 4, 5]), 3));
+        assert_eq!(Store::new(dir).load_pairing().map(|p| p.crcs), Some(stored.crcs()));
+    }
+
+    #[test]
+    fn nothing_is_queued_while_listening_or_after_a_halt() {
+        let (mut core, mut host, _) = active_core("halt");
+        core.set_lighting(0, [1, 2, 3, 4, 5]).expect("live");
+        host.handle(&heartbeat(FirmwareVersion([2, 5, 8])));
+        assert_eq!(core.turn(&mut host), Outgoing::default());
+        assert_eq!(core.attention, Some(Attention::Halted));
+        assert!(core.set_lighting(0, [1, 2, 3, 4, 5]).is_err());
+    }
+
+    #[test]
+    fn snapshots_are_emitted_on_change_only() {
+        let (mut core, _) = core("emit");
+        assert!(core.publish(Snapshot::default()).is_some(), "first");
+        assert!(core.publish(Snapshot::default()).is_none(), "nothing changed");
+        let listening = Snapshot { phase: Phase::Listening, heartbeats: 1, ..Snapshot::default() };
+        assert!(core.publish(listening.clone()).is_some(), "phase change");
+        assert!(core.publish(Snapshot { heartbeats: 2, ..listening.clone() }).is_some(), "next heartbeat");
+        assert!(core.republish().is_none(), "repeat");
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        let snapshot = core.republish().expect("a command changed the profile state");
+        assert_eq!((snapshot.profile_rev, snapshot.pending_import.as_deref()), (1, Some("a.hmc")));
+    }
+}

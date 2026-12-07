@@ -123,15 +123,18 @@ export class Host {
     return pkt(body);
   }
 
-  /** All six lighting structs, the way the official app sends any lighting change. */
+  /** All six lighting structs, the way the official app sends any lighting change. Only while active. */
   lightingPackets(): Uint8Array[] {
+    if (!this.active) throw new Error('only an active host writes lighting');
     return this.lighting.map((s, layer) => {
       if (!s) throw new Error('lighting state has not arrived from the keyboard yet');
       return pkt([Cmd.Lighting, layer, ...s]);
     });
   }
 
+  /** The global settings block as a packet. Only while active. */
   globalsPacket(): Uint8Array {
+    if (!this.active) throw new Error('only an active host writes global settings');
     if (!this.globals) throw new Error('global state has not arrived from the keyboard yet');
     return pkt([Cmd.Globals, ...this.globals]);
   }

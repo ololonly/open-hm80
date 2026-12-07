@@ -5,8 +5,8 @@ const PROFILE_KEY = 'hm80.profile.v1';
 const SOURCE_KEY = 'hm80.profileSource.v1';
 const ACCEPTED_KEY = 'hm80.acceptedFirmware.v1';
 
-/** Where the master copy of the per-key settings came from. */
-export type ProfileSource = 'imported' | 'factory';
+/** Where the master copy of the per-key settings came from. `stored`: the desktop app's profile file. */
+export type ProfileSource = 'imported' | 'factory' | 'stored';
 
 const toBase64 = (bytes: Uint8Array): string => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 const fromBase64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));

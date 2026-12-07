@@ -50,9 +50,18 @@ Therefore, and not to be weakened for convenience or simpler code:
 
 ## Repository state
 
-- `src/` — Web Serial prototype (React + TypeScript). Verified on a real keyboard with firmware 2.5.9.
+- `src/` — React UI. In the browser it is the Web Serial prototype (verified on a real keyboard with firmware
+  2.5.9); in Tauri the same components talk to the core through the shared `Session` interface.
 - `crates/hm80-core` — the same protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against
   vectors from the reference Python implementation (`tests/fixtures.json`, shared with the TS tests).
+  It has no factory profile: the factory `.hmc` is a test fixture only.
+- `crates/hm80-serial` — the serial transport. `listen` only reads (hardware-verified: DTR must be asserted,
+  unplug ends the loop, a busy port is detected). `serve` also writes, through one private function that only
+  takes packets the `Host` built.
+- `src-tauri` — the desktop app. The monitor thread runs `serve` with a fresh `Host` per connection; `sync.rs`
+  holds the profile store (`store.rs`, `%APPDATA%\<identifier>\profile.hmc` + backups), the pairing record
+  and the pure `decide()` that alone activates; commands validate everything. Listening is hardware-verified;
+  pairing and syncing are not yet.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, web tests and build.
 
 ## Process

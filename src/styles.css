@@ -500,3 +500,114 @@ summary {
     grid-column: 1 / -1;
   }
 }
+
+/* The desktop window is a fixed-size tool, not a page: the keyboard takes the full width of the main column, the
+   sidebar holds the sync status and the settings, and each column scrolls on its own when the window is small. */
+main.desktop {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  height: 100vh;
+  padding: 12px 20px 16px;
+  overflow: hidden;
+}
+
+.desktop header {
+  margin-bottom: 8px;
+}
+
+.desktop h1 {
+  font-size: 1.4rem;
+}
+
+.desktop .banner {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+}
+
+.desktop .desk {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 20px;
+  min-height: 0;
+}
+
+.desktop .main-col,
+.desktop .side {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.desktop .side {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.desktop .stage {
+  margin-bottom: 14px;
+}
+
+/* The column clips its overflow, so give the keyboard's shadow room inside it instead of a hard edge. */
+.desktop .main-col {
+  margin: 0 -14px;
+  padding: 0 14px;
+}
+
+.desktop .board {
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
+}
+
+.desktop .travel {
+  display: grid;
+}
+
+.desktop .travel > * {
+  grid-area: 1 / 1;
+}
+
+.desktop .travel > .note {
+  align-self: start;
+}
+
+.desktop .layers {
+  margin-bottom: 10px;
+}
+
+.desktop .caption {
+  margin-top: 6px;
+}
+
+.desktop .below {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.desktop .panel {
+  padding: 14px 16px 16px;
+}
+
+.desktop .tabs {
+  margin-bottom: 0;
+}
+
+.desktop .field {
+  grid-template-columns: 7.5rem 1fr 4.2rem;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.desktop .row {
+  margin: 8px 0;
+}
+
+.desktop details.how {
+  margin: 0 0 6px;
+}
+
+.desktop .web-only {
+  display: none;
+}

@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { ACTUATION_PRESETS } from '../protocol/constants';
 import { KEY_LABELS } from '../protocol/layout';
 import { actuationProblem, type ActuationValues, type Profile } from '../protocol/profile';
-import { session } from '../session/useSession';
+import { desktop, session } from '../session/useSession';
 import { mm } from './format';
 
 interface Props {
@@ -47,14 +47,13 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
     return v.init !== values.init || v.press !== values.press || v.release !== values.release;
   });
 
-  const apply = () => {
-    session.editProfile((draft) => {
-      for (const key of selected) {
-        draft.set(layer, key, 'init', values.init);
-        draft.set(layer, key, 'press', values.press);
-        draft.set(layer, key, 'release', values.release);
-      }
-    });
+  const apply = async () => {
+    try {
+      await session.setActuation(layer, selected, values);
+    } catch (e) {
+      setApplied(e instanceof Error ? e.message : String(e));
+      return;
+    }
     const sensitive = values.press < 20 || values.release < 20 ? ' Values under 0.20 mm are very sensitive and may chatter.' : '';
     setApplied(
       `Applied to ${selected.length} key${selected.length === 1 ? '' : 's'} on ${profile.name(layer)}. ` +
@@ -63,14 +62,25 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
     );
   };
 
+  const how = (
+    <p>
+      A key triggers once it is pressed past the initial actuation plus the actuation distance. After that it works as
+      a rapid trigger: it triggers again each time it goes down by the actuation distance and releases when it comes up
+      by the reset distance.
+    </p>
+  );
+
   return (
     <section className="panel">
       <h2>Actuation</h2>
-      <p>
-        A key triggers once it is pressed past the initial actuation plus the actuation distance. After that it works
-        as a rapid trigger: it triggers again each time it goes down by the actuation distance and releases when it
-        comes up by the reset distance.
-      </p>
+      {desktop ? (
+        <details className="how">
+          <summary>How it works</summary>
+          {how}
+        </details>
+      ) : (
+        how
+      )}
       {FIELDS.map(({ field, label, min, hint }) => (
         <div className="field" key={field}>
           <label htmlFor={`${id}-${field}`}>{label}</label>
@@ -97,7 +107,7 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
         ))}
       </div>
       <div className="row">
-        <button className="primary" disabled={!selected.length || problem !== null || !pending} onClick={apply}>
+        <button className="primary" disabled={!selected.length || problem !== null || !pending} onClick={() => void apply()}>
           {selected.length ? `Apply to ${selected.length} selected key${selected.length === 1 ? '' : 's'}` : 'Apply to selected keys'}
         </button>
       </div>
