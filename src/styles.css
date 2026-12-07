@@ -549,6 +549,28 @@ main.desktop {
   margin-bottom: 14px;
 }
 
+/* The column clips its overflow, so give the keyboard's shadow room inside it instead of a hard edge. */
+.desktop .main-col {
+  margin: 0 -14px;
+  padding: 0 14px;
+}
+
+.desktop .board {
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
+}
+
+.desktop .travel {
+  display: grid;
+}
+
+.desktop .travel > * {
+  grid-area: 1 / 1;
+}
+
+.desktop .travel > .note {
+  align-self: start;
+}
+
 .desktop .layers {
   margin-bottom: 10px;
 }

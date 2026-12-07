@@ -1,6 +1,7 @@
 import { formatVersion } from '../protocol/constants';
 import { KEY_LABELS } from '../protocol/layout';
 import type { SessionState } from '../session/session';
+import { desktop } from '../session/useSession';
 
 const time = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour12: false });
 
@@ -32,23 +33,27 @@ export function Diagnostics({ state }: { state: SessionState }) {
       </dl>
 
       <h3>Key travel</h3>
-      {rt ? (
-        <dl className="facts">
-          <dt>Key</dt>
-          <dd>
-            {KEY_LABELS.get(rt.key) ?? rt.key}
-            <span className={rt.triggered ? 'tag live' : 'tag'}>{rt.triggered ? 'triggered' : 'not triggered'}</span>
-          </dd>
-          <dt>Depth</dt>
-          <dd>{(rt.depthUm / 1000).toFixed(2)} mm</dd>
-          <dt>Deepest</dt>
-          <dd>{(rt.deepestUm / 1000).toFixed(2)} mm</dd>
-          <dt>Last release at</dt>
-          <dd>{(rt.releaseAtUm / 1000).toFixed(2)} mm</dd>
-        </dl>
-      ) : (
-        <p className="note">{connected ? 'Press a key to see how far it travels.' : 'Connect the keyboard to see key travel.'}</p>
-      )}
+      {/* Desktop: both states share one grid cell, so the section is as tall as the taller one and never jumps. */}
+      <div className={desktop ? 'travel' : undefined}>
+        {(rt || desktop) && (
+          <dl className="facts" style={rt ? undefined : { visibility: 'hidden' }} aria-hidden={rt ? undefined : true}>
+            <dt>Key</dt>
+            <dd>
+              {rt ? (KEY_LABELS.get(rt.key) ?? rt.key) : '—'}
+              <span className={rt?.triggered ? 'tag live' : 'tag'}>{rt?.triggered ? 'triggered' : 'not triggered'}</span>
+            </dd>
+            <dt>Depth</dt>
+            <dd>{((rt?.depthUm ?? 0) / 1000).toFixed(2)} mm</dd>
+            <dt>Deepest</dt>
+            <dd>{((rt?.deepestUm ?? 0) / 1000).toFixed(2)} mm</dd>
+            <dt>Last release at</dt>
+            <dd>{((rt?.releaseAtUm ?? 0) / 1000).toFixed(2)} mm</dd>
+          </dl>
+        )}
+        {!rt && (
+          <p className="note">{connected ? 'Press a key to see how far it travels.' : 'Connect the keyboard to see key travel.'}</p>
+        )}
+      </div>
 
       <details>
         <summary>Packet log ({state.log.length})</summary>
