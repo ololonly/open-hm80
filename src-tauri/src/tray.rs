@@ -6,10 +6,10 @@
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
+use auto_launch::{AutoLaunch, AutoLaunchBuilder, WindowsEnableMode};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
-use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::snapshot::{Phase, Snapshot};
@@ -63,7 +63,7 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         "autostart",
         "Start with Windows",
         true,
-        app.autolaunch().is_enabled().unwrap_or(false),
+        autolaunch().and_then(|a| a.is_enabled()).unwrap_or(false),
         None::<&str>,
     )?;
     let menu = Menu::with_items(
@@ -95,11 +95,21 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The autostart entry, always in the current user's hive (HKCU) even when the app runs elevated.
+fn autolaunch() -> auto_launch::Result<AutoLaunch> {
+    let exe = std::env::current_exe().map_err(auto_launch::Error::from)?;
+    AutoLaunchBuilder::new()
+        .set_app_name("open-hm80")
+        .set_app_path(&exe.to_string_lossy())
+        .set_args(&[AUTOSTART_ARG])
+        .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
+        .build()
+}
+
 fn toggle_autostart(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
-    let autostart = app.autolaunch();
-    let result = autostart.is_enabled().and_then(|on| if on { autostart.disable() } else { autostart.enable() });
+    let result = autolaunch().and_then(|a| if a.is_enabled()? { a.disable() } else { a.enable() });
     // The click already flipped the check mark; show what is registered now, or undo the flip.
-    match autostart.is_enabled() {
+    match autolaunch().and_then(|a| a.is_enabled()) {
         Ok(on) => drop(item.set_checked(on)),
         Err(_) => drop(item.is_checked().and_then(|checked| item.set_checked(!checked))),
     }

@@ -89,8 +89,8 @@ it for the same reason after you close it.
 exits before it touches the port or the files.
 
 **Start with Windows.** Off by default; toggle it in the tray menu. It adds the value `open-hm80` under
-`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` (under `HKEY_LOCAL_MACHINE` instead if the app
-runs as administrator), the command line being the app's path with `--autostart`, and marks it enabled under
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` (always the current user's hive, even if the
+app runs as administrator), the command line being the app's path with `--autostart`, and marks it enabled under
 `...\CurrentVersion\Explorer\StartupApproved\Run`. It is listed in Task Manager → Startup apps; disabling it there
 also unticks the menu item. With `--autostart` the app starts in the tray without a window.
 

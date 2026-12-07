@@ -128,7 +128,6 @@ pub fn run() {
                 tray::open_window(app);
             }
         }))
-        .plugin(tauri_plugin_autostart::Builder::new().arg(tray::AUTOSTART_ARG).build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
