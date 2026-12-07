@@ -78,11 +78,19 @@ export function PairingPanel({ state, session }: { state: SessionState; session:
       {state.phase === 'active' && (
         <p>
           The keyboard follows the stored profile. Changes reach it within a second.
-          {state.pulled > 0 && ` It has taken ${state.pulled} key record${state.pulled === 1 ? '' : 's'} so far.`}
+          {state.pulled === 0
+            ? ' The keyboard already matched this profile: no key records were overwritten.'
+            : ` The keyboard has taken ${state.pulled} key record${state.pulled === 1 ? '' : 's'} so far.`}
         </p>
       )}
       {state.phase === 'listening' && !attention && <p>Listening only, waiting for a few consistent heartbeats.</p>}
-      {attention && <p className="note warn">{explain(attention)}</p>}
+      {attention && (
+        <p className="note warn">
+          {pendingImport !== null && (attention.kind === 'profile-missing' || attention.kind === 'profile-corrupt')
+            ? `The imported file ${pendingImport} is waiting for your confirmation below.`
+            : explain(attention)}
+        </p>
+      )}
 
       {confirmable && firmware && (
         <>

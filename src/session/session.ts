@@ -85,8 +85,6 @@ export interface Session {
    * @throws Error with a user-readable message if the file is not an HM80 profile.
    */
   importProfile(hmc: Uint8Array, name: string): Promise<void>;
-  /** The profile as a .hmc file. @throws Error if there is none. */
-  exportProfile(): Promise<Uint8Array>;
   /** Set actuation and rapid trigger distances of keys on a layer. @throws Error if refused. */
   setActuation(layer: number, keys: readonly number[], values: ActuationValues): Promise<void>;
   /** Write one layer's lighting struct to the keyboard and keep the profile in step. */

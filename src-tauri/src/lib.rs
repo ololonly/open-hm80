@@ -14,7 +14,8 @@ use std::sync::Mutex;
 use std::thread;
 
 use hm80_core::{Actuation, GLOBALS_SIZE, LIGHTING_SIZE};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
 
 pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
 pub use sync::{decide, Attention, Decision};
@@ -65,11 +66,24 @@ fn confirm_pairing(app: AppHandle, firmware: [u8; 3]) -> Result<(), String> {
     with_core(&app, |core| core.confirm_pairing(firmware))
 }
 
-/// The stored profile as a `.hmc` file.
+/// Ask where to save the stored profile as a `.hmc` file and write it there. Returns the chosen path, or `None` if
+/// the user cancelled. The dialog is blocking, so the command is async: it runs off the main thread.
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value)]
-fn export_profile(app: AppHandle) -> Result<Vec<u8>, String> {
-    lock(&app).export()
+async fn save_profile(app: AppHandle) -> Result<Option<String>, String> {
+    let bytes = lock(&app).export()?;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_title("Export the profile")
+        .set_file_name("config.m14.hmc")
+        .add_filter("HM80 profile", &["hmc"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    Ok(Some(path.display().to_string()))
 }
 
 /// Set actuation and rapid trigger distances (0.01 mm) of `keys` on `layer`.
@@ -106,12 +120,19 @@ fn set_globals(app: AppHandle, globals: [u8; GLOBALS_SIZE]) -> Result<(), String
 /// If Tauri fails to start.
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
             let dir = app.path().app_data_dir()?;
             app.manage(Mutex::new(sync::Core::new(store::Store::new(dir))));
             let handle = app.handle().clone();
             thread::Builder::new().name("hm80-core".into()).spawn(move || monitor::run(&handle))?;
+            // The window is built here, not from the config alone, so that release builds can switch the browser
+            // shortcuts (F5, Ctrl+R/F/P, ...) off while dev builds keep them and the devtools.
+            let window = app.config().app.windows[0].clone();
+            WebviewWindowBuilder::from_config(app.handle(), &window)?
+                .browser_accelerator_keys(cfg!(debug_assertions))
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -120,7 +141,7 @@ pub fn run() {
             import_profile,
             discard_import,
             confirm_pairing,
-            export_profile,
+            save_profile,
             set_actuation,
             set_lighting,
             set_globals

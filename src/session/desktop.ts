@@ -76,6 +76,12 @@ export class DesktopSession implements Session {
   private snapshot = this.toState();
 
   constructor() {
+    // Release builds are an app, not a browser: no context menu, except on text fields (copy, paste).
+    if (import.meta.env.PROD) {
+      document.addEventListener('contextmenu', (e) => {
+        if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+      });
+    }
     let heard = false;
     void listen<CoreSnapshot>('state', (event) => {
       heard = true;
@@ -110,8 +116,9 @@ export class DesktopSession implements Session {
     await call('confirm_pairing', { firmware });
   }
 
-  async exportProfile(): Promise<Uint8Array> {
-    return Uint8Array.from(await call<number[]>('export_profile'));
+  /** Ask where to save the stored profile and write it there. Resolves to the path, or null if cancelled. */
+  async saveProfile(): Promise<string | null> {
+    return call<string | null>('save_profile');
   }
 
   async setActuation(layer: number, keys: readonly number[], values: ActuationValues): Promise<void> {

@@ -500,3 +500,22 @@ summary {
     grid-column: 1 / -1;
   }
 }
+
+/* The desktop window is a fixed-size tool, not a page: use the width and keep the keyboard short so the panels
+   below fit a 1080p screen without scrolling. */
+main.desktop {
+  max-width: none;
+  padding: 16px 20px 20px;
+}
+
+.desktop header {
+  margin-bottom: 10px;
+}
+
+.desktop .stage {
+  margin-bottom: 14px;
+}
+
+.desktop .board {
+  max-height: 32vh;
+}

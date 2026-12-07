@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Profile } from '../protocol/profile';
 import type { SessionState } from '../session/session';
-import { desktop, session, webSession } from '../session/useSession';
+import { desktop, desktopSession, session, webSession } from '../session/useSession';
 
 const SOURCE_TEXT = {
   imported: 'Imported from a .hmc file.',
@@ -38,11 +38,14 @@ export function ProfilePanel({ state }: { state: SessionState }) {
     setMessage('Factory defaults loaded.');
   };
 
-  // Also used in the desktop app: Tauri installs no download handler unless the app sets one (tauri-runtime-wry
-  // 2.13), so WebView2's default download behaviour applies to the blob link.
   const exportFile = async () => {
     try {
-      const hmc = await session.exportProfile();
+      if (desktopSession) {
+        const path = await desktopSession.saveProfile();
+        setMessage(path ? `Saved to ${path}.` : 'Export cancelled.');
+        return;
+      }
+      const hmc = await webSession!.exportProfile();
       const url = URL.createObjectURL(new Blob([hmc as BlobPart], { type: 'application/octet-stream' }));
       const a = document.createElement('a');
       a.href = url;
@@ -57,10 +60,12 @@ export function ProfilePanel({ state }: { state: SessionState }) {
   return (
     <section className="panel">
       <h2>Profile</h2>
-      <p>
-        The HM80 never reports its per-key settings, so the computer holds the master copy. If you used the official
+      {!(desktop && state.profile) && (
+        <p>
+          The HM80 never reports its per-key settings, so the computer holds the master copy. If you used the official
         driver, import its file to keep your settings: <code>Documents\config.m14.hmc</code>.
-      </p>
+        </p>
+      )}
       <p className="fact">{state.profileSource ? SOURCE_TEXT[state.profileSource] : 'No profile yet.'}</p>
       <div className="row">
         <button className={state.profile ? '' : 'primary'} onClick={() => fileInput.current?.click()}>

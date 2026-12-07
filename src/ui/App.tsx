@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LAYERS, formatVersion } from '../protocol/constants';
 import { KEYS, WASD_KEYS } from '../protocol/layout';
-import { desktopSession, useSession, webSession } from '../session/useSession';
+import { desktop, desktopSession, useSession, webSession } from '../session/useSession';
 import { ActuationPanel } from './ActuationPanel';
 import { ConnectionPanel } from './ConnectionPanel';
 import { Diagnostics } from './Diagnostics';
@@ -52,7 +52,7 @@ export function App() {
   const stuck = state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
 
   return (
-    <main>
+    <main className={desktop ? 'desktop' : undefined}>
       <header>
         <h1>HM80 configurator</h1>
         <p className={`phase phase-${state.phase}`} role="status">
