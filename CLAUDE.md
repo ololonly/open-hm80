@@ -61,7 +61,10 @@ Therefore, and not to be weakened for convenience or simpler code:
 - `src-tauri` — the desktop app. The monitor thread runs `serve` with a fresh `Host` per connection; `sync.rs`
   holds the profile store (`store.rs`, `%APPDATA%\<identifier>\profile.hmc` + backups), the pairing record
   and the pure `decide()` that alone activates; commands validate everything. Listening is hardware-verified;
-  pairing and syncing are not yet.
+  pairing and syncing are not yet. `tray.rs`: the app lives in the tray; the window is created on demand (always
+  on a spawned thread) and destroyed on close, `ExitRequested` without a code is prevented; the tooltip and
+  "open the window when a decision is needed" follow published snapshots. Single instance and autostart
+  (`--autostart` = no window) use the official plugins, driven from Rust only. Not yet verified on screen.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, web tests and build.
 
 ## Process
