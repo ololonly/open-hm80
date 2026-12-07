@@ -1488,7 +1488,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hm80-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "auto-launch",
  "hm80-core",
@@ -1504,7 +1504,7 @@ dependencies = [
 
 [[package]]
 name = "hm80-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "hm80-serial"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hm80-core",
  "serialport",
