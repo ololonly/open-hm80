@@ -1,0 +1,19 @@
+[package]
+name = "hm80-core"
+description = "Host side of the SikaKeyb / HEMU Castle HM80 configuration protocol, with no I/O of its own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+crc32fast = "1"
+flate2 = "1"
+
+[dev-dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

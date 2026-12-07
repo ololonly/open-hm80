@@ -1,27 +1,29 @@
 # open-hm80
 
-A browser configurator for the SikaKeyb / HEMU Castle HM80 Hall-effect keyboard (USB `c019:1234`, model `m14a`),
-replacing the Windows-only HM Driver. It talks to the keyboard over its USB serial port through the Web Serial
-API. React + TypeScript, no backend.
+An open replacement for the HM Driver of the SikaKeyb / HEMU Castle HM80 Hall-effect keyboard
+(USB `c019:1234`, model `m14a`).
 
 The protocol was reverse engineered by bvlthvzvr in [HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT).
-`src/protocol` is a TypeScript port of that work and is tested against vectors produced by it.
+This repository ports that work and is tested against vectors produced by it.
 
 Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 
-## Status
+## What is here
 
-Verified against the Python reference (unit tests) and against a simulated keyboard in headless Chrome
-(`e2e/`). **Not yet run on a real HM80.**
+| Part | State |
+| --- | --- |
+| `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
+| `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
+| Desktop app (Tauri) | Planned: tray, autostart, the Rust core holding the port, the React UI as its window. |
 
-Works: connect, read model / firmware / live key travel, import and export `.hmc` profiles, per-key actuation and
-rapid trigger, per-layer lighting, a few global settings, packet log.
+The prototype can: connect, read model / firmware / live key travel, import and export `.hmc` profiles, edit
+per-key actuation and rapid trigger, per-layer lighting and a few global settings, and show a packet log.
 
 Not ported yet: key remapping, key modes (tap/hold, rapid fire…), SOCD pairs, screen images, calibration,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
 
-## Run
+## Run the web prototype
 
 Needs Node 22+ and Chrome or Edge.
 
@@ -38,6 +40,13 @@ npm test          # protocol tests
 npm run build     # static build in dist/, works from any https origin
 ```
 
+## Test the Rust core
+
+```powershell
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
 ## How the keyboard behaves, and what this app does about it
 
 Two properties of the HM80 protocol explain most of the trouble with the stock software:
@@ -47,7 +56,7 @@ Two properties of the HM80 protocol explain most of the trouble with the stock s
 2. **The keyboard never reports its per-key settings.** The host sends a CRC-32 per layer, and the keyboard
    downloads every layer that differs. Whatever profile the host holds overwrites the keyboard.
 
-So the app is built around not doing either by accident:
+So both implementations are built around not doing either by accident:
 
 - Connecting only **listens**. In that mode `Host` parses packets and can not produce a reply.
 - **Syncing** is an explicit step. It needs three consistent heartbeats from model `m14a`, a profile you chose,
@@ -55,18 +64,19 @@ So the app is built around not doing either by accident:
 - The hello always echoes the version the keyboard itself reported, pinned when syncing starts. If a later
   heartbeat reports another version or model, the app goes silent for that connection instead of echoing it.
 - Firmware requests (`0x14` / `0x15`) are never answered, and seeing one stops all replies.
-- The app does not sync by itself after a reconnect.
+- The web prototype does not sync by itself after a reconnect.
 
 ## Layout
 
 ```
-src/protocol   pure protocol code: packets, CRC, .hmc profile, host state machine (no DOM)
-src/serial     Web Serial transport
-src/session    port + host + profile, published as snapshots for React
-src/ui         components
-tests          vitest suite and reference vectors
-scripts        gen_fixtures.py: regenerates vectors and the factory profile from the reference implementation
-e2e            simulated keyboard behind a fake navigator.serial, driven with Playwright (Python)
+crates/hm80-core   Rust protocol core (no I/O), the future backend of the desktop app
+src/protocol       the same protocol in TypeScript, used by the web prototype
+src/serial         Web Serial transport
+src/session        port + host + profile, published as snapshots for React
+src/ui             components
+tests              vitest suite and the reference vectors shared by both implementations
+scripts            gen_fixtures.py: regenerates the vectors and the factory profile from the reference
+e2e                simulated keyboard behind a fake navigator.serial, driven with Playwright (Python)
 ```
 
 Regenerating the vectors needs a checkout of HM80Driver:
