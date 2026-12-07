@@ -1,0 +1,73 @@
+# open-hm80
+
+Open replacement for the stock HM Driver of the SikaKeyb / HEMU Castle HM80 keyboard (USB `c019:1234`,
+model `m14a`, CDC-ACM serial port). End goal: a Windows desktop app that lives in the tray, starts with the
+system and fully replaces the stock driver.
+
+Read `README.md`, `crates/hm80-core/src/lib.rs` and `crates/hm80-core/src/host.rs` first: they describe the
+protocol and the safety model. The protocol was reverse engineered in
+[HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (remap,
+key modes, SOCD, screen, calibration).
+
+## Working with the user
+
+- Reply in Russian. Code, comments, commits and PR descriptions are in English.
+- The user is on Windows: give commands for PowerShell.
+- One branch per PR. Never push to `main` directly.
+- Large tasks: propose a plan split into PRs and wait for agreement before writing code.
+
+## Safety rules — never relax these
+
+Caution matters more than speed. A host mistake bricks the keyboard until reflashed or wipes its settings:
+
+1. The keyboard compares the firmware version in the host's hello with its own. On a mismatch it demands a
+   firmware image, stops typing and replugs itself every ~10 s until it gets one.
+2. The keyboard never reports its per-key settings. The host sends a CRC-32 per layer and the keyboard
+   downloads every layer whose CRC differs. The host's profile overwrites the keyboard.
+
+Therefore, and not to be weakened for convenience or simpler code:
+
+- After opening the port the host only listens. It starts answering only after explicit activation.
+- The hello always carries the version the keyboard itself reported. If it changes mid-session, the host
+  goes silent.
+- Firmware requests (`0x14`, `0x15`) are never served. The app does not flash firmware.
+- If the profile file is missing or corrupt, the app stays in listen mode and asks the user. It never
+  substitutes the factory profile.
+
+`hm80-core` already implements and tests this. New code builds on it and must not bypass it.
+
+## Architecture decisions (settled)
+
+- Tauri 2. A per-user tray app with autostart, not a Windows service.
+- The COM port, the protocol state machine and the profile live in the Rust core, which always runs. The
+  React window is created on tray click and destroyed on close (a live WebView2 would eat the memory win).
+- The React UI stays, but talks to the core through Tauri commands and events instead of Web Serial.
+- The profile is a file in `%APPDATA%`, written atomically, with rotated backups.
+- No Start/Stop syncing buttons on desktop. The first connection goes through a one-time pairing (import a
+  profile and confirm); after that syncing starts by itself. Confirmation is required again only if the
+  firmware version changed, the profile was replaced by an import, or the profile file is missing or corrupt.
+- Single instance: the port is exclusive.
+
+## Repository state
+
+- `src/` — Web Serial prototype (React + TypeScript). Verified on a real keyboard with firmware 2.5.9.
+- `crates/hm80-core` — the same protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against
+  vectors from the reference Python implementation (`tests/fixtures.json`, shared with the TS tests).
+- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, web tests and build.
+
+## Process
+
+- Check current Tauri 2 and plugin APIs against the documentation, not memory: they have changed.
+- Hardware behaviour (e.g. whether the `serialport` crate needs DTR/RTS set on Windows for this keyboard) is
+  verified on the device, not assumed.
+- The keyboard is attached to the dev machine. Before any hardware run, ask the user to close HM Driver,
+  tray icon included. Never claim something works on hardware until the user has confirmed it.
+- Before every PR all of these must pass:
+
+  ```powershell
+  cargo fmt --check
+  cargo clippy --all-targets -- -D warnings
+  cargo test
+  npm test
+  npm run build
+  ```
