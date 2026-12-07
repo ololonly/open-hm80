@@ -118,6 +118,16 @@ describe('packets', () => {
     expect(plain(host.globalsPacket())).toBe(fx.globals_packet);
   });
 
+  it('builds setting packets only while active', () => {
+    const host = activeHost();
+    const p = Profile.factory();
+    for (let i = 0; i < LAYERS; i++) host.handle(pkt([Cmd.Lighting, i, ...p.lighting(i)]));
+    host.handle(pkt([Cmd.Globals, ...p.globals()]));
+    host.handle(pkt([Cmd.FirmwareRequest]));
+    expect(() => host.lightingPackets()).toThrow(/active/);
+    expect(() => host.globalsPacket()).toThrow(/active/);
+  });
+
   it('rejects oversized bodies', () => {
     expect(() => pkt(new Uint8Array(32))).toThrow(RangeError);
   });

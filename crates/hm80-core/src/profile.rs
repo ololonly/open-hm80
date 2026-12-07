@@ -11,10 +11,6 @@ use crate::constants::{
 };
 use crate::packet::array;
 
-/// The profile of a keyboard that was never customized, in `.hmc` form.
-/// Extracted by the reference implementation from the official hm-mag 2.5.9 app.
-const FACTORY_HMC: &[u8] = include_bytes!("../assets/factory.m14.hmc");
-
 /// First byte of the state struct of an HM80 profile.
 const FORMAT_MARKER: u8 = 3;
 
@@ -198,15 +194,6 @@ impl Profile {
             return Err(ProfileError::WrongFormat);
         }
         Ok(Self { raw: raw.into_boxed_slice() })
-    }
-
-    /// The profile of a keyboard that was never customized.
-    ///
-    /// # Panics
-    /// Never in practice: the embedded profile is checked by the test suite.
-    #[must_use]
-    pub fn factory() -> Self {
-        Self::from_hmc(FACTORY_HMC).expect("the embedded factory profile is valid")
     }
 
     /// Serialize to the `.hmc` format.

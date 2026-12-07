@@ -13,6 +13,13 @@ fn fixtures() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).expect("fixtures are readable")).expect("fixtures parse")
 }
 
+/// The profile of a keyboard that was never customized, extracted by the reference implementation from the
+/// official hm-mag 2.5.9 app. A test fixture only: the library has no factory profile, so no app built on it
+/// can fall back to one.
+fn factory() -> Profile {
+    Profile::from_hmc(include_bytes!("../assets/factory.m14.hmc")).expect("the factory fixture is valid")
+}
+
 fn to_hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes.iter().fold(String::new(), |mut hex, b| {
@@ -63,7 +70,7 @@ fn active_host(profile: Profile, firmware: [u8; 3]) -> Host {
 #[test]
 fn factory_profile_matches_the_reference() {
     let fx = fixtures();
-    let p = Profile::factory();
+    let p = factory();
     assert_eq!(p.raw().len(), PROFILE_SIZE);
     assert_eq!(fx["size"].as_u64(), Some(PROFILE_SIZE as u64));
     assert_eq!(p.crcs().to_vec(), u32s(&fx["crcs"]));
@@ -82,7 +89,7 @@ fn factory_profile_matches_the_reference() {
 #[test]
 fn record_fields_match_the_reference() {
     let fx = fixtures();
-    let p = Profile::factory();
+    let p = factory();
     let fields = [
         ("travel", Field::Travel),
         ("init", Field::Init),
@@ -101,7 +108,7 @@ fn record_fields_match_the_reference() {
 #[test]
 fn edits_match_the_reference() {
     let fx = fixtures();
-    let original = Profile::factory();
+    let original = factory();
     let mut p = original.clone();
     p.set_actuation(1, 32, Actuation { init: 5, press: 15, release: 12 }).unwrap();
     p.set_name(3, "Игры ⌨").unwrap();
@@ -114,14 +121,14 @@ fn edits_match_the_reference() {
 
 #[test]
 fn hmc_round_trips() {
-    let mut p = Profile::factory();
+    let mut p = factory();
     p.set(0, 0, Field::Press, 42).unwrap();
     assert_eq!(Profile::from_hmc(&p.to_hmc()).unwrap(), p);
 }
 
 #[test]
 fn long_names_are_cut_between_characters() {
-    let mut p = Profile::factory();
+    let mut p = factory();
     p.set_name(0, &"я".repeat(40)).unwrap(); // 80 bytes of UTF-8, the field holds 60
     assert_eq!(p.name(0).unwrap(), "я".repeat(30));
 }
@@ -131,11 +138,11 @@ fn bad_profiles_and_indexes_are_rejected() {
     assert_eq!(Profile::from_hmc(&[0; 2]), Err(ProfileError::TooShort));
     assert_eq!(Profile::from_hmc(&[0; 100]), Err(ProfileError::NotCompressed));
     // A valid zlib stream of the wrong size.
-    let mut other = Profile::factory().to_hmc();
+    let mut other = factory().to_hmc();
     other[3] ^= 1;
     assert_eq!(Profile::from_hmc(&other), Err(ProfileError::WrongFormat));
 
-    let mut p = Profile::factory();
+    let mut p = factory();
     assert_eq!(p.set(0, 0, Field::Init, 256), Err(ProfileError::ValueOutOfRange { field: Field::Init, value: 256 }));
     assert_eq!(p.record(6, 0), Err(ProfileError::NoSuchRecord { layer: 6, key: 0 }));
     assert_eq!(p.record(0, 110), Err(ProfileError::NoSuchRecord { layer: 0, key: 110 }));
@@ -180,7 +187,7 @@ fn reader_realigns_after_joining_mid_packet() {
 #[test]
 fn host_answers_like_the_reference() {
     let fx = fixtures();
-    let mut host = active_host(Profile::factory(), [2, 5, 7]);
+    let mut host = active_host(factory(), [2, 5, 7]);
     assert_eq!(host.handle(&packet(&fx, "heartbeat")), Some(packet(&fx, "hello_reply")));
     let rt = &fx["realtime"];
     let um = |v: &Value| i16::try_from(v.as_i64().unwrap()).unwrap();
@@ -201,7 +208,7 @@ fn host_answers_like_the_reference() {
 #[test]
 fn host_builds_setting_packets_like_the_reference() {
     let fx = fixtures();
-    let p = Profile::factory();
+    let p = factory();
     let mut host = active_host(p.clone(), [2, 5, 7]);
     assert!(!host.ready());
     assert_eq!(host.lighting_packets(), None);
@@ -219,6 +226,40 @@ fn host_builds_setting_packets_like_the_reference() {
     let expected: Vec<&str> = fx["lighting_packets"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     assert_eq!(lighting, expected);
     assert_eq!(to_hex(&host.globals_packet().unwrap()), fx["globals_packet"].as_str().unwrap());
+}
+
+#[test]
+fn setting_packets_only_exist_while_active() {
+    let p = factory();
+    let push_state = |host: &mut Host| {
+        for layer in 0..LAYERS {
+            let mut body = vec![cmd::LIGHTING, u8::try_from(layer).unwrap()];
+            body.extend(p.lighting(layer).unwrap());
+            host.handle(&pkt(&body));
+        }
+        let mut body = vec![cmd::GLOBALS];
+        body.extend(p.globals());
+        host.handle(&pkt(&body));
+        assert!(host.ready());
+    };
+
+    let mut listening = Host::new();
+    push_state(&mut listening);
+    assert_eq!((listening.lighting_packets(), listening.globals_packet()), (None, None), "listen mode");
+
+    for stop in [pkt(&[cmd::FIRMWARE_REQUEST]), heartbeat([2, 5, 9])] {
+        let mut host = active_host(p.clone(), [2, 5, 7]);
+        push_state(&mut host);
+        assert!(host.lighting_packets().is_some() && host.globals_packet().is_some());
+        host.handle(&stop);
+        assert!(host.halt().is_some());
+        assert_eq!((host.lighting_packets(), host.globals_packet()), (None, None), "after a halt");
+    }
+
+    let mut host = active_host(p.clone(), [2, 5, 7]);
+    push_state(&mut host);
+    host.deactivate();
+    assert_eq!((host.lighting_packets(), host.globals_packet()), (None, None), "after deactivating");
 }
 
 #[test]
@@ -244,7 +285,7 @@ fn host_never_replies_in_listen_mode() {
 #[test]
 fn host_echoes_whatever_version_the_keyboard_reports() {
     for firmware in [[2, 5, 3], [2, 5, 9], [9, 9, 9]] {
-        let mut host = active_host(Profile::factory(), firmware);
+        let mut host = active_host(factory(), firmware);
         let reply = host.handle(&heartbeat(firmware)).expect("an active host answers a heartbeat");
         assert_eq!(reply[1..4], firmware);
     }
@@ -253,19 +294,19 @@ fn host_echoes_whatever_version_the_keyboard_reports() {
 #[test]
 fn host_refuses_to_activate_too_early_or_for_another_model() {
     let mut host = Host::new();
-    assert_eq!(host.activate(Profile::factory()), Err(ActivationBlocker::NoHeartbeat));
+    assert_eq!(host.activate(factory()), Err(ActivationBlocker::NoHeartbeat));
     host.handle(&heartbeat([2, 5, 7]));
     host.handle(&heartbeat([2, 5, 9])); // the version flips: the count starts over
     host.handle(&heartbeat([2, 5, 9]));
-    assert_eq!(host.activate(Profile::factory()), Err(ActivationBlocker::Unstable));
+    assert_eq!(host.activate(factory()), Err(ActivationBlocker::Unstable));
     host.handle(&heartbeat([2, 5, 9]));
-    assert_eq!(host.activate(Profile::factory()), Ok(()));
+    assert_eq!(host.activate(factory()), Ok(()));
 
     let mut other = Host::new();
     for _ in 0..5 {
         other.handle(&heartbeat_from([2, 5, 7], *b"m66a"));
     }
-    assert_eq!(other.activate(Profile::factory()), Err(ActivationBlocker::WrongModel(*b"m66a")));
+    assert_eq!(other.activate(factory()), Err(ActivationBlocker::WrongModel(*b"m66a")));
 }
 
 #[test]
@@ -273,33 +314,33 @@ fn host_never_answers_a_firmware_request_and_stays_silent() {
     let fx = fixtures();
     for request in [pkt(&[cmd::FIRMWARE_REQUEST, b'm', b'1', b'4', b'a']), pkt(&[cmd::FIRMWARE_CHUNK, 0, 0, 0, 0, 25])]
     {
-        let mut host = active_host(Profile::factory(), [2, 5, 7]);
+        let mut host = active_host(factory(), [2, 5, 7]);
         assert_eq!(host.handle(&request), None);
         assert_eq!(host.halt(), Some(HaltReason::FirmwareRequest));
         assert_eq!(host.mode(), Mode::Listen);
         assert_eq!(host.handle(&heartbeat([2, 5, 7])), None);
         assert_eq!(host.handle(&packet(&fx, "pull")), None);
-        assert_eq!(host.activate(Profile::factory()), Err(ActivationBlocker::Halted(HaltReason::FirmwareRequest)));
+        assert_eq!(host.activate(factory()), Err(ActivationBlocker::Halted(HaltReason::FirmwareRequest)));
         assert_eq!(host.firmware_requests(), 1);
     }
 }
 
 #[test]
 fn host_stops_for_good_if_the_identity_changes_while_active() {
-    let mut host = active_host(Profile::factory(), [2, 5, 7]);
+    let mut host = active_host(factory(), [2, 5, 7]);
     assert_eq!(host.handle(&heartbeat([2, 5, 9])), None);
     assert_eq!(host.halt(), Some(HaltReason::IdentityChanged));
     assert_eq!(host.handle(&heartbeat([2, 5, 7])), None);
-    assert!(!host.set_profile(Profile::factory()));
+    assert!(!host.set_profile(factory()));
 
-    let mut host = active_host(Profile::factory(), [2, 5, 7]);
+    let mut host = active_host(factory(), [2, 5, 7]);
     assert_eq!(host.handle(&heartbeat_from([2, 5, 7], *b"m66a")), None);
     assert_eq!(host.halt(), Some(HaltReason::IdentityChanged));
 }
 
 #[test]
 fn host_ignores_record_pulls_outside_the_table() {
-    let mut host = active_host(Profile::factory(), [2, 5, 7]);
+    let mut host = active_host(factory(), [2, 5, 7]);
     assert_eq!(host.handle(&pkt(&[cmd::PULL_RECORD, 6, 0])), None);
     assert_eq!(host.handle(&pkt(&[cmd::PULL_RECORD, 0, 110])), None);
     assert_eq!(host.handle(&pkt(&[cmd::PULL_RECORD, 255, 255])), None);
@@ -308,9 +349,9 @@ fn host_ignores_record_pulls_outside_the_table() {
 
 #[test]
 fn host_picks_up_profile_edits_in_the_next_hello() {
-    let mut host = active_host(Profile::factory(), [2, 5, 7]);
+    let mut host = active_host(factory(), [2, 5, 7]);
     let before = host.handle(&heartbeat([2, 5, 7])).unwrap();
-    let mut edited = Profile::factory();
+    let mut edited = factory();
     edited.set(0, 47, Field::Press, 20).unwrap();
     assert!(host.set_profile(edited));
     let after = host.handle(&heartbeat([2, 5, 7])).unwrap();
@@ -320,11 +361,11 @@ fn host_picks_up_profile_edits_in_the_next_hello() {
 
 #[test]
 fn deactivating_stops_replies_without_halting() {
-    let mut host = active_host(Profile::factory(), [2, 5, 7]);
+    let mut host = active_host(factory(), [2, 5, 7]);
     host.deactivate();
     assert_eq!(host.handle(&heartbeat([2, 5, 7])), None);
     assert_eq!(host.halt(), None);
-    assert_eq!(host.activate(Profile::factory()), Ok(()));
+    assert_eq!(host.activate(factory()), Ok(()));
     assert!(host.handle(&heartbeat([2, 5, 7])).is_some());
 }
 

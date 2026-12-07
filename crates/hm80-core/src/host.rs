@@ -288,9 +288,10 @@ impl Host {
     }
 
     /// All six lighting structs, the way the official app sends any lighting change.
-    /// `None` until the keyboard has pushed every layer's.
+    /// `None` unless the host is active and the keyboard has pushed every layer's.
     #[must_use]
     pub fn lighting_packets(&self) -> Option<[Packet; LAYERS]> {
+        self.session.as_ref()?;
         let mut packets = [[0; crate::PACKET_SIZE]; LAYERS];
         for (layer, (packet, lighting)) in (0u8..).zip(packets.iter_mut().zip(&self.lighting)) {
             let mut body = [0; 2 + LIGHTING_SIZE];
@@ -302,9 +303,10 @@ impl Host {
         Some(packets)
     }
 
-    /// The global settings block as a packet. `None` until the keyboard has pushed it.
+    /// The global settings block as a packet. `None` unless the host is active and the keyboard has pushed it.
     #[must_use]
     pub fn globals_packet(&self) -> Option<Packet> {
+        self.session.as_ref()?;
         let mut body = [0; 1 + GLOBALS_SIZE];
         body[0] = cmd::GLOBALS;
         body[1..].copy_from_slice(self.globals.as_ref()?);
