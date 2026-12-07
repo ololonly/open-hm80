@@ -1,12 +1,14 @@
-//! Listen-only serial transport for the HM80: find the keyboard's port, open it, and feed what it sends into
-//! a [`Host`] in listen mode. Nothing here writes to the port.
+//! Serial transport for the HM80: find the keyboard's port, open it, and feed what it sends into a [`Host`].
+//!
+//! [`listen`] only reads. [`serve`] also writes, and only packets the `Host` produced: its replies, which it
+//! gives only after an explicit [`Host::activate`], and the setting packets it builds only while active.
 
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::ops::ControlFlow;
 use std::time::Duration;
 
-use hm80_core::{Host, PacketReader, USB_PRODUCT_ID, USB_VENDOR_ID};
+use hm80_core::{Host, Packet, PacketReader, USB_PRODUCT_ID, USB_VENDOR_ID};
 use serialport::{SerialPort, SerialPortType};
 
 /// Why the keyboard could not be reached.
@@ -100,24 +102,82 @@ pub fn listen(mut port: impl Read, mut observe: impl FnMut(&Host) -> ControlFlow
     }
 }
 
+/// Setting packets the caller of [`serve`] wants written after its turn. Each is built by the [`Host`] from
+/// what was recorded with [`Host::set_lighting`] / [`Host::set_globals`], and only if the host is active.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outgoing {
+    /// Write all six lighting structs ([`Host::lighting_packets`]).
+    pub lighting: bool,
+    /// Write the global settings block ([`Host::globals_packet`]).
+    pub globals: bool,
+}
+
+/// Like [`listen`], but the connection may become active: `turn` gets `&mut Host` after every read (timeouts
+/// included), so it can activate it, replace its profile or record setting changes, and says which setting
+/// packets to write. The `Host` starts in listen mode and writes nothing until `turn` activates it.
+///
+/// # Errors
+/// The read or write error that ended the loop. Reconnect with a new call: it starts a new `Host`.
+pub fn serve(
+    mut port: impl Read + Write,
+    mut turn: impl FnMut(&mut Host) -> ControlFlow<(), Outgoing>,
+) -> io::Result<()> {
+    let mut host = Host::new();
+    let mut reader = PacketReader::new();
+    let mut buf = [0; 4096];
+    loop {
+        match port.read(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                for packet in reader.push(&buf[..n]) {
+                    if let Some(reply) = host.handle(&packet) {
+                        send(&mut port, &reply)?;
+                    }
+                }
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
+            Err(e) => return Err(e),
+        }
+        let ControlFlow::Continue(out) = turn(&mut host) else { return Ok(()) };
+        if out.lighting {
+            for packet in host.lighting_packets().iter().flatten() {
+                send(&mut port, packet)?;
+            }
+        }
+        if out.globals {
+            if let Some(packet) = host.globals_packet() {
+                send(&mut port, &packet)?;
+            }
+        }
+    }
+}
+
+/// The only place in the workspace that writes to the keyboard, and it only takes packets a [`Host`] built.
+fn send(port: &mut impl Write, packet: &Packet) -> io::Result<()> {
+    port.write_all(packet)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hm80_core::{cmd, FirmwareVersion, Mode, Packet};
-    use std::io::Write;
+    use hm80_core::{cmd, Field, FirmwareVersion, Mode, Packet, Profile, LAYERS, MIN_STABLE_HEARTBEATS, PACKET_SIZE};
 
     struct Fake {
         chunks: Vec<io::Result<Vec<u8>>>,
     }
 
+    fn next_chunk(chunks: &mut Vec<io::Result<Vec<u8>>>, buf: &mut [u8]) -> io::Result<usize> {
+        if chunks.is_empty() {
+            return Ok(0);
+        }
+        let data = chunks.remove(0)?;
+        buf[..data.len()].copy_from_slice(&data);
+        Ok(data.len())
+    }
+
     impl Read for Fake {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            if self.chunks.is_empty() {
-                return Ok(0);
-            }
-            let data = self.chunks.remove(0)?;
-            buf[..data.len()].copy_from_slice(&data);
-            Ok(data.len())
+            next_chunk(&mut self.chunks, buf)
         }
     }
 
@@ -130,15 +190,164 @@ mod tests {
         }
     }
 
-    fn heartbeat(key: u8, depth_um: i16) -> Packet {
+    /// A port that records what is written, or fails every write with `fail`.
+    struct Recorder {
+        chunks: Vec<io::Result<Vec<u8>>>,
+        written: Vec<u8>,
+        fail: Option<io::ErrorKind>,
+    }
+
+    impl Recorder {
+        fn new(chunks: Vec<Vec<u8>>) -> Self {
+            Self { chunks: chunks.into_iter().map(Ok).collect(), written: Vec::new(), fail: None }
+        }
+    }
+
+    impl Read for Recorder {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            next_chunk(&mut self.chunks, buf)
+        }
+    }
+
+    impl Write for Recorder {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            if let Some(kind) = self.fail {
+                return Err(io::Error::new(kind, "write failed"));
+            }
+            self.written.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn heartbeat_from(firmware: [u8; 3], key: u8, depth_um: i16) -> Packet {
         let mut body = [0; 31];
         body[0] = cmd::HEARTBEAT;
         body[1..5].copy_from_slice(b"m14a");
-        body[6..9].copy_from_slice(&[2, 5, 9]);
+        body[6..9].copy_from_slice(&firmware);
         body[10] = key;
         body[11] = 1;
         body[12..14].copy_from_slice(&depth_um.to_le_bytes());
         hm80_core::pkt(&body)
+    }
+
+    fn heartbeat(key: u8, depth_um: i16) -> Packet {
+        heartbeat_from([2, 5, 9], key, depth_um)
+    }
+
+    fn profile() -> Profile {
+        let mut p = Profile::from_hmc(include_bytes!("../../hm80-core/assets/factory.m14.hmc")).expect("fixture");
+        p.set(1, 32, Field::Press, 15).expect("a real key");
+        p
+    }
+
+    /// Enough heartbeats to activate, then the keyboard's lighting and globals push, in one read.
+    fn greeting(firmware: [u8; 3]) -> Vec<u8> {
+        let p = profile();
+        let mut bytes: Vec<u8> = (0..MIN_STABLE_HEARTBEATS).flat_map(|_| heartbeat_from(firmware, 0xff, 0)).collect();
+        for layer in 0..LAYERS {
+            let mut body = vec![cmd::LIGHTING, u8::try_from(layer).expect("small")];
+            body.extend(p.lighting(layer).expect("a layer"));
+            bytes.extend(hm80_core::pkt(&body));
+        }
+        let mut body = vec![cmd::GLOBALS];
+        body.extend(p.globals());
+        bytes.extend(hm80_core::pkt(&body));
+        bytes
+    }
+
+    /// Activates as soon as the host allows it and asks for both setting packets on every turn.
+    fn eager(host: &mut Host) -> ControlFlow<(), Outgoing> {
+        if host.mode() == Mode::Listen && host.activation_blocker().is_none() {
+            host.activate(profile()).expect("no blocker");
+        }
+        ControlFlow::Continue(Outgoing { lighting: true, globals: true })
+    }
+
+    fn packets(bytes: &[u8]) -> Vec<Packet> {
+        bytes.chunks_exact(PACKET_SIZE).map(|p| p.try_into().expect("whole packets")).collect()
+    }
+
+    #[test]
+    fn serve_writes_nothing_while_listening() {
+        let pull = hm80_core::pkt(&[cmd::PULL_RECORD, 0, 0]);
+        let mut chunks: Vec<io::Result<Vec<u8>>> = vec![Ok(greeting([2, 5, 9]))];
+        chunks.extend((0..5).map(|_| Ok([heartbeat(3, 100), pull].concat())));
+        let mut turns = 0;
+        // Fake panics on any write.
+        serve(Fake { chunks }, |host| {
+            turns += 1;
+            assert_eq!(host.mode(), Mode::Listen);
+            host.set_lighting(0, [1, 2, 3, 4, 5]);
+            ControlFlow::Continue(Outgoing { lighting: true, globals: true })
+        })
+        .expect("the stream ends cleanly");
+        assert_eq!(turns, 6);
+    }
+
+    #[test]
+    fn serve_answers_with_the_keyboards_version_and_the_profiles_crcs() {
+        let firmware = [2, 5, 7];
+        let mut port = Recorder::new(vec![
+            (0..MIN_STABLE_HEARTBEATS).flat_map(|_| heartbeat_from(firmware, 0xff, 0)).collect(),
+            heartbeat_from(firmware, 0xff, 0).to_vec(),
+        ]);
+        serve(&mut port, |host| {
+            if host.mode() == Mode::Listen && host.activation_blocker().is_none() {
+                host.activate(profile()).expect("no blocker");
+            }
+            ControlFlow::Continue(Outgoing::default())
+        })
+        .expect("the stream ends cleanly");
+        let written = packets(&port.written);
+        assert_eq!(written.len(), 1, "one hello for the one heartbeat after activation");
+        let hello = written[0];
+        assert_eq!((hello[0], &hello[1..4]), (cmd::HEARTBEAT, &firmware[..]));
+        let crcs: Vec<u8> = profile().crcs().iter().flat_map(|c| c.to_le_bytes()).collect();
+        assert_eq!(&hello[4..28], &crcs[..]);
+        assert_eq!(hello[31], hm80_core::checksum(&hello));
+    }
+
+    #[test]
+    fn serve_answers_a_record_pull_from_the_profile() {
+        let mut port = Recorder::new(vec![greeting([2, 5, 9]), hm80_core::pkt(&[cmd::PULL_RECORD, 1, 32]).to_vec()]);
+        serve(&mut port, |host| {
+            let _ = eager(host); // activate, but ask for no setting packets
+            ControlFlow::Continue(Outgoing::default())
+        })
+        .expect("the stream ends cleanly");
+        let mut body = vec![cmd::PULL_RECORD, 1, 32];
+        body.extend(profile().record(1, 32).expect("a real key"));
+        assert_eq!(packets(&port.written), [hm80_core::pkt(&body)]);
+    }
+
+    #[test]
+    fn serve_goes_silent_after_a_firmware_request_or_an_identity_change() {
+        let stops = [
+            hm80_core::pkt(&[cmd::FIRMWARE_REQUEST, b'm', b'1', b'4', b'a']),
+            hm80_core::pkt(&[cmd::FIRMWARE_CHUNK, 0, 0, 0, 0, 25]),
+            heartbeat_from([2, 5, 8], 0xff, 0),
+        ];
+        for stop in stops {
+            let after = [heartbeat(0xff, 0), hm80_core::pkt(&[cmd::PULL_RECORD, 0, 0])].concat();
+            let mut port = Recorder::new(vec![greeting([2, 5, 9]), stop.to_vec(), after.clone(), after]);
+            serve(&mut port, eager).expect("the stream ends cleanly");
+            // Activation in the first turn writes the six lighting packets and the globals packet, once.
+            let written = packets(&port.written);
+            assert_eq!(written.len(), LAYERS + 1, "nothing after {:02x}", stop[0]);
+            assert!(written[..LAYERS].iter().all(|p| p[0] == cmd::LIGHTING));
+            assert_eq!(written[LAYERS][0], cmd::GLOBALS);
+        }
+    }
+
+    #[test]
+    fn write_error_ends_the_serve_loop() {
+        let mut port = Recorder::new(vec![greeting([2, 5, 9]), heartbeat(0xff, 0).to_vec()]);
+        port.fail = Some(io::ErrorKind::BrokenPipe);
+        let err = serve(&mut port, eager).expect_err("a failed write ends the loop");
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "hm80-serial"
-description = "Listen-only serial transport for the SikaKeyb / HEMU Castle HM80 keyboard"
+description = "Serial transport for the SikaKeyb / HEMU Castle HM80 keyboard"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
