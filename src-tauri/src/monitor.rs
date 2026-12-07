@@ -14,9 +14,10 @@ pub fn lock(app: &AppHandle) -> MutexGuard<'_, Core> {
     app.state::<Mutex<Core>>().inner().lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Emit the snapshot if it changed.
+/// Emit the snapshot if it changed, and let the tray follow it.
 pub fn emit(app: &AppHandle, snapshot: Option<Snapshot>) {
     if let Some(snapshot) = snapshot {
+        crate::tray::follow(app, &snapshot);
         // Fails only if the payload can not be serialized, and a snapshot always can.
         let _ = app.emit("state", snapshot);
     }
