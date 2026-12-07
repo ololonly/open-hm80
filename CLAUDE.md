@@ -6,8 +6,8 @@ system and fully replaces the stock driver.
 
 Read `README.md`, `crates/hm80-core/src/lib.rs` and `crates/hm80-core/src/host.rs` first: they describe the
 protocol and the safety model. The protocol was reverse engineered in
-[HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (remap,
-key modes, SOCD, screen, calibration).
+[HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (key
+modes, SOCD, screen, calibration).
 
 ## Working with the user
 
@@ -67,6 +67,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   "open the window when a decision is needed" follow published snapshots. Single instance uses the official
   plugin; autostart (`--autostart` = no window) uses the `auto-launch` crate directly in `CurrentUser` mode (the
   Tauri plugin writes under HKLM when elevated), both driven from Rust only. Not yet verified on screen.
+  Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
+  refuses any edit that takes the last Fn key off a layer among 0-4 that had one; not yet verified on hardware.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build.
 
 ## Process
