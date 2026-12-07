@@ -1,22 +1,19 @@
 use std::ops::ControlFlow;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use hm80_serial::{find_port, listen, open, Error};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::snapshot::{Phase, Snapshot};
 
-/// Heartbeats arrive about 33 times a second; the window needs no more than that.
-const EMIT_INTERVAL: Duration = Duration::from_millis(33);
-
 /// Find the keyboard, listen to it, and reconnect forever, the way `examples/listen.rs` in hm80-serial does.
 /// The keyboard replugs itself in some states, so reconnecting must not need the user.
 pub fn run(app: &AppHandle) {
-    let mut throttle = Throttle::default();
+    let mut sent = None;
     let mut publish = |snapshot: Snapshot| {
-        let due = throttle.due(&snapshot);
+        let due = changed(&mut sent, &snapshot);
         *app.state::<Mutex<Snapshot>>().lock().unwrap_or_else(PoisonError::into_inner) = snapshot.clone();
         if due {
             // Fails only if the payload can not be serialized, and a snapshot always can.
@@ -47,25 +44,14 @@ pub fn run(app: &AppHandle) {
     }
 }
 
-/// Decides which snapshots go to the window: every phase change at once, other changes at most every
-/// [`EMIT_INTERVAL`]. It compares with the last snapshot sent, so a change held back is sent with the next
-/// call, and the listen loop calls at least every read timeout.
-#[derive(Default)]
-struct Throttle {
-    sent: Option<(Snapshot, Instant)>,
-}
-
-impl Throttle {
-    fn due(&mut self, snapshot: &Snapshot) -> bool {
-        let due = match &self.sent {
-            None => true,
-            Some((sent, at)) => sent.phase != snapshot.phase || (sent != snapshot && at.elapsed() >= EMIT_INTERVAL),
-        };
-        if due {
-            self.sent = Some((snapshot.clone(), Instant::now()));
-        }
-        due
+/// True when `snapshot` differs from the last one sent, and then remembers it. A snapshot only changes when a
+/// packet arrives, so the emit rate is bounded by the keyboard's heartbeat (about 33 Hz); no throttling needed.
+fn changed(sent: &mut Option<Snapshot>, snapshot: &Snapshot) -> bool {
+    let due = sent.as_ref() != Some(snapshot);
+    if due {
+        *sent = Some(snapshot.clone());
     }
+    due
 }
 
 #[cfg(test)]
@@ -73,16 +59,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn throttle_sends_phase_changes_at_once_and_holds_back_the_rest() {
-        let mut throttle = Throttle::default();
+    fn emits_every_change_and_never_a_repeat() {
+        let mut sent = None;
         let listening = Snapshot { phase: Phase::Listening, heartbeats: 1, ..Snapshot::default() };
         let later = Snapshot { heartbeats: 2, ..listening.clone() };
-        assert!(throttle.due(&Snapshot::default()));
-        assert!(!throttle.due(&Snapshot::default()), "nothing changed");
-        assert!(throttle.due(&listening), "phase change");
-        assert!(!throttle.due(&later), "too soon");
-        thread::sleep(EMIT_INTERVAL);
-        assert!(throttle.due(&later), "held-back change goes out with the next call");
-        assert!(throttle.due(&Snapshot::default()), "phase change");
+        assert!(changed(&mut sent, &Snapshot::default()), "first");
+        assert!(!changed(&mut sent, &Snapshot::default()), "nothing changed");
+        assert!(changed(&mut sent, &listening), "phase change");
+        assert!(changed(&mut sent, &later), "next heartbeat goes out at once");
+        assert!(!changed(&mut sent, &later), "repeat");
     }
 }
