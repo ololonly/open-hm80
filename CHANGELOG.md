@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/ololonly/open-hm80/compare/v0.3.0...v0.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* show Check for updates in the tray menu ([7494efe](https://github.com/ololonly/open-hm80/commit/7494efe6dd50b5fbc6bfce05b4e0f956bb6213de))
+
 ## [0.3.0](https://github.com/ololonly/open-hm80/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
