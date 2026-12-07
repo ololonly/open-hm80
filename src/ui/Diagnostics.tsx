@@ -55,25 +55,28 @@ export function Diagnostics({ state }: { state: SessionState }) {
         )}
       </div>
 
-      <details>
-        <summary>Packet log ({state.log.length})</summary>
-        <p className="note">
-          A packet is listed when it differs from the previous one of the same kind. First byte is the command,
-          last byte the checksum.
-        </p>
-        <ol className="log">
-          {state.log
-            .slice(-60)
-            .reverse()
-            .map((entry, i) => (
-              <li key={`${entry.at}-${i}`} className={entry.direction}>
-                <span>{time(entry.at)}</span>
-                <span>{entry.direction === 'in' ? 'from keyboard' : 'to keyboard'}</span>
-                <code>{entry.hex}</code>
-              </li>
-            ))}
-        </ol>
-      </details>
+      {/* The desktop core publishes no packet log. */}
+      {!desktop && (
+        <details>
+          <summary>Packet log ({state.log.length})</summary>
+          <p className="note">
+            A packet is listed when it differs from the previous one of the same kind. First byte is the command,
+            last byte the checksum.
+          </p>
+          <ol className="log">
+            {state.log
+              .slice(-60)
+              .reverse()
+              .map((entry, i) => (
+                <li key={`${entry.at}-${i}`} className={entry.direction}>
+                  <span>{time(entry.at)}</span>
+                  <span>{entry.direction === 'in' ? 'from keyboard' : 'to keyboard'}</span>
+                  <code>{entry.hex}</code>
+                </li>
+              ))}
+          </ol>
+        </details>
+      )}
     </section>
   );
 }
