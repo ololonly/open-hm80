@@ -91,8 +91,9 @@ Therefore, and not to be weakened for convenience or simpler code:
 - Every commit on a PR branch starts with a Conventional Commits prefix: `feat`, `fix`, `perf`, `docs`,
   `refactor`, `test`, `ci`, `chore`; `!` after the type or a `BREAKING CHANGE:` footer for breaking changes. PRs
   are merged with merge commits (squash is disabled), so every branch commit lands on `main`, and release-please
-  reads them to pick the next version and write `CHANGELOG.md`. PR titles follow the same convention. CI checks
-  both.
+  reads them to pick the next version and write `CHANGELOG.md`. A PR title is a plain sentence without a
+  prefix: GitHub copies it into the merge commit body, release-please reads that too, and a prefixed title would
+  repeat the changelog entry. CI checks both.
 - Releases happen only by merging the release-please PR (`.github/workflows/release.yml`), which also builds the
   NSIS installer and attaches it to the release. Never bump versions by hand: release-please updates
   `Cargo.toml`, `Cargo.lock`, `package.json` and `package-lock.json` (see `release-please-config.json`).
