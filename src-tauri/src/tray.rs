@@ -18,7 +18,7 @@ use crate::sync::Attention;
 /// The argument the autostart entry launches the app with: start in the tray, without a window.
 pub const AUTOSTART_ARG: &str = "--autostart";
 
-const WINDOW: &str = "main";
+pub const WINDOW: &str = "main";
 const TRAY: &str = "main";
 
 /// What the tray last showed and the last attention the user was told about.
@@ -54,7 +54,7 @@ fn focus_or_create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Put the icon in the tray with its menu: Open, Start with Windows, Quit.
+/// Put the icon in the tray with its menu: Open, Start with Windows, Check for updates, Quit.
 pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let tooltip = tooltip(Phase::default(), None);
     app.manage(Mutex::new(Shown { tooltip, attention: None }));
@@ -88,6 +88,7 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => open_window(app),
             "autostart" => toggle_autostart(app, &autostart),
+            "update" => crate::update::check_now(app),
             "quit" => app.exit(0),
             _ => {}
         })
