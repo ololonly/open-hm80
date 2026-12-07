@@ -300,10 +300,10 @@ impl Core {
 
     /// The profile to show: the pending import if there is one, else the stored profile.
     #[must_use]
-    pub fn shown_profile(&self) -> Option<Vec<u8>> {
+    pub fn shown_profile(&self) -> Option<&Profile> {
         match (&self.pending, &self.profile) {
-            (Some(pending), _) => Some(pending.profile.to_hmc()),
-            (None, Loaded::Ok(stored)) => Some(stored.to_hmc()),
+            (Some(pending), _) => Some(&pending.profile),
+            (None, Loaded::Ok(stored)) => Some(stored),
             (None, _) => None,
         }
     }
@@ -543,7 +543,7 @@ mod tests {
         core.import(&profile(100).to_hmc(), "mine.hmc").expect("a valid profile");
         core.turn(&mut host);
         assert_eq!(host.mode(), Mode::Listen, "importing never activates");
-        assert_eq!(core.shown_profile(), Some(profile(100).to_hmc()), "the pending profile is shown");
+        assert_eq!(core.shown_profile(), Some(&profile(100)), "the pending profile is shown");
         assert!(core.export().is_err(), "nothing is stored yet");
 
         core.confirm_pairing(FW.0).expect("connected and stable");
@@ -593,7 +593,7 @@ mod tests {
         core.turn(&mut halted);
         assert!(core.confirm_pairing(FW.0).is_err());
         assert_eq!(core.attention, Some(Attention::Halted));
-        assert_eq!(core.shown_profile(), Some(profile(100).to_hmc()), "the import is still pending");
+        assert_eq!(core.shown_profile(), Some(&profile(100)), "the import is still pending");
     }
 
     #[test]

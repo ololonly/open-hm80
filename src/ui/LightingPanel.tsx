@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
-import { BACKLIGHT_EFFECTS, LIGHTBAR_EFFECTS } from '../protocol/constants';
 import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { ColorField } from './ColorField';
 import { CommitSlider } from './CommitSlider';
+import { BACKLIGHT_EFFECTS, LIGHTBAR_EFFECTS } from './constants';
 import { byteToHue, hexToHueSat, hsvToHex, hueToByte } from './format';
 
 /**
@@ -50,7 +50,7 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
   return (
     <section className="panel">
       <h2>Lighting</h2>
-      <h3>{state.profile?.name(layer) ?? `Layer ${layer + 1}`}</h3>
+      <h3>{state.profile?.names[layer] ?? `Layer ${layer + 1}`}</h3>
       <div className="field">
         <label htmlFor={`${id}-effect`}>Backlight effect</label>
         <select

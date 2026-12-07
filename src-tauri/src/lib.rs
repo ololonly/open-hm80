@@ -22,6 +22,7 @@ pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
 pub use sync::{decide, Attention, Decision};
 
 use monitor::{emit, lock};
+use snapshot::ProfileView;
 
 /// Run `f` on the core, then publish what it changed.
 fn with_core<T>(app: &AppHandle, f: impl FnOnce(&mut sync::Core) -> T) -> T {
@@ -38,11 +39,11 @@ fn get_state(app: AppHandle) -> Snapshot {
     lock(&app).snapshot().clone()
 }
 
-/// The profile to show as a `.hmc` file: the pending import if there is one, else the stored profile.
+/// The profile to show: the pending import if there is one, else the stored profile.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-fn get_profile(app: AppHandle) -> Option<Vec<u8>> {
-    lock(&app).shown_profile()
+fn get_profile(app: AppHandle) -> Option<ProfileView> {
+    lock(&app).shown_profile().map(ProfileView::of)
 }
 
 /// Keep a `.hmc` file as the pending profile. Nothing is replaced or activated until `confirm_pairing`.

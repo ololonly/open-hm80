@@ -103,6 +103,10 @@ fn record_fields_match_the_reference() {
         assert_eq!(u64::from(p.get(0, 47, field).unwrap()), fx["fields_0_47"][name].as_u64().unwrap(), "{name}");
     }
     assert_eq!(p.actuation(0, 47).unwrap(), Actuation { init: 0, press: 200, release: 200 });
+    let [action, action2] = p.actions(0, 47).unwrap();
+    assert_eq!(to_hex(&action), fx["fields_0_47"]["action"].as_str().unwrap());
+    assert_eq!(to_hex(&action2), fx["fields_0_47"]["action2"].as_str().unwrap());
+    assert!(p.actions(0, 110).is_err());
 }
 
 #[test]

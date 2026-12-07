@@ -1,6 +1,30 @@
 /** A distance stored in 0.01 mm, as millimetres with two decimals. */
 export const mm = (hundredths: number): string => (hundredths / 100).toFixed(2);
 
+export const formatVersion = (v: readonly number[]): string => v.join('.');
+
+/** Actuation settings of a key, in 0.01 mm. */
+export interface ActuationValues {
+  init: number;
+  press: number;
+  release: number;
+}
+
+/**
+ * Why these actuation values cannot be used on a key with the given travel, or null if they can.
+ * The limits are the ones the reference implementation enforces (and the core checks again).
+ */
+export function actuationProblem({ init, press, release }: ActuationValues, travel: number): string | null {
+  if (press < 1 || release < 1 || init + press < 10) {
+    return 'Actuation and reset must be at least 0.01 mm, and initial + actuation at least 0.10 mm.';
+  }
+  if (init + press > travel) {
+    return `Initial + actuation is ${mm(init + press)} mm, deeper than the key travel (${mm(travel)} mm).`;
+  }
+  if (release > travel) return `Reset is ${mm(release)} mm, deeper than the key travel (${mm(travel)} mm).`;
+  return null;
+}
+
 /** Hue stored in one byte (0..255 for 0..360 degrees). */
 export const byteToHue = (b: number): number => Math.round((b * 360) / 256) % 360;
 export const hueToByte = (h: number): number => Math.round((Math.max(h, 0) * 256) / 360) % 256;

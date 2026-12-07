@@ -14,32 +14,15 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | --- | --- |
 | `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
 | `crates/hm80-serial` | Serial transport: finds the HM80's port and feeds it to `hm80-core`. `listen` only reads (tested on a real HM80, firmware 2.5.9, Windows 11); `serve` also writes the packets the `Host` builds (not yet tested on hardware). |
-| `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
 | `src-tauri` | Desktop app (Tauri 2): the Rust core holds the port, the profile file and the pairing, and syncs by itself once paired. Lives in the tray, single instance, optional start with Windows. Listening was tested on hardware; pairing and syncing not yet. |
+| `src/` | The desktop app's window (React + TypeScript). It runs only inside the app and gets everything from the Rust core. |
 
-The prototype can: connect, read model / firmware / live key travel, import and export `.hmc` profiles, edit
-per-key actuation and rapid trigger, per-layer lighting and a few global settings, and show a packet log.
+The app can: read model / firmware / live key travel, import and export `.hmc` profiles, edit per-key actuation
+and rapid trigger, per-layer lighting and a few global settings.
 
 Not ported yet: key remapping, key modes (tap/hold, rapid fire…), SOCD pairs, screen images, calibration,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
-
-## Run the web prototype
-
-Needs Node 22+ and Chrome or Edge.
-
-```powershell
-npm install
-npm run dev
-```
-
-Open the printed `http://localhost:5173` address. Close the official HM Driver first (tray icon included): only one
-program can hold the port.
-
-```powershell
-npm test          # protocol tests
-npm run build     # static build in dist/, works from any https origin
-```
 
 ## Run the desktop app
 
@@ -51,7 +34,12 @@ npm run tauri dev
 ```
 
 It finds the keyboard by itself and reconnects when it replugs. Every connection starts by listening; there are
-no Start/Stop buttons.
+no Start/Stop buttons. The window only works inside the app: opening the Vite dev address in a browser just says so.
+
+```powershell
+npm test          # UI tests
+npm run build     # the window's static build in dist/, which the app embeds
+```
 
 **Pairing.** The first time, the app only listens and asks for a profile: import the `.hmc` file of the
 official driver (`Documents\config.m14.hmc`) or a backup. The import waits until you confirm the pairing, which
@@ -69,7 +57,7 @@ identity change. A missing or unreadable profile is never replaced by factory de
 
 **Files.** `%APPDATA%\io.github.ololonly.open-hm80\` (Tauri's app data directory):
 
-- `profile.hmc`: the master copy, in the same format the official driver and the web prototype use.
+- `profile.hmc`: the master copy, in the same format the official driver uses.
 - `profile.hmc.1` … `profile.hmc.5`: backups, newest first. One is taken when an import replaces the profile and
   before the first write of each run, not on every edit.
 - `pairing.json`: the confirmed firmware version and the profile's six layer CRCs.
@@ -139,31 +127,28 @@ Two properties of the HM80 protocol explain most of the trouble with the stock s
 2. **The keyboard never reports its per-key settings.** The host sends a CRC-32 per layer, and the keyboard
    downloads every layer that differs. Whatever profile the host holds overwrites the keyboard.
 
-So both implementations are built around not doing either by accident:
+So the app is built around not doing either by accident:
 
 - Connecting only **listens**. In that mode `Host` parses packets and can not produce a reply.
 - **Syncing** is an explicit step. It needs three consistent heartbeats from model `m14a` and a profile you chose.
-  The web prototype asks each time (and once more for the factory default or an unverified firmware); the desktop
-  app asks once, when pairing, and then only syncs while the profile and firmware match what you confirmed.
+  The app asks once, when pairing (with an extra tick for an unverified firmware), and then only syncs while the
+  profile and firmware match what you confirmed.
 - The hello always echoes the version the keyboard itself reported, pinned when syncing starts. If a later
   heartbeat reports another version or model, the app goes silent for that connection instead of echoing it.
 - Firmware requests (`0x14` / `0x15`) are never answered, and seeing one stops all replies.
-- The web prototype does not sync by itself after a reconnect. The desktop app has no factory profile at all.
+- The app has no factory profile at all.
 
 ## Layout
 
 ```
-crates/hm80-core   Rust protocol core (no I/O), the future backend of the desktop app
+crates/hm80-core   Rust protocol core (no I/O): packets, profiles, the host state machine
 crates/hm80-serial serial port transport for hm80-core: listen (read-only) and serve (writes what Host builds)
 src-tauri          desktop app: the core on its own thread (profile store, pairing, sync), publishing snapshots
                    to the React UI
-src/protocol       the same protocol in TypeScript, used by the web prototype
-src/serial         Web Serial transport
-src/session        the Session interface: the browser's (port + host + profile) and the desktop app's (core)
-src/ui             components
-tests              vitest suite and the reference vectors shared by both implementations
-scripts            gen_fixtures.py: regenerates the vectors and the factory profile from the reference
-e2e                simulated keyboard behind a fake navigator.serial, driven with Playwright (Python)
+src/session        the window's session: follows the core's snapshots and forwards actions as commands
+src/ui             components, the keyboard's drawing geometry and small display helpers
+tests              vitest suite, and the reference vectors the Rust tests use (fixtures.json)
+scripts            gen_fixtures.py: regenerates the vectors and the factory profile fixture from the reference
 ```
 
 Regenerating the vectors needs a checkout of HM80Driver:

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { formatVersion } from '../protocol/constants';
-import type { DesktopSession } from '../session/desktop';
 import type { Attention, SessionState } from '../session/session';
+import { session } from '../session/useSession';
+import { formatVersion } from './format';
 
-/** What happened, for each reason the desktop app keeps listening. */
+/** What happened, for each reason the app keeps listening. */
 function explain(attention: Attention): string {
   switch (attention.kind) {
     case 'not-paired':
@@ -24,10 +24,10 @@ function explain(attention: Attention): string {
 }
 
 /**
- * The desktop app's replacement for Start/Stop syncing: once paired, it syncs by itself. When it needs the user,
+ * There are no Start/Stop syncing buttons: once paired, the app syncs by itself. When it needs the user,
  * this says why and, where it is safe, asks to confirm which profile becomes the master copy.
  */
-export function PairingPanel({ state, session }: { state: SessionState; session: DesktopSession }) {
+export function PairingPanel({ state }: { state: SessionState }) {
   const [agreedUnverified, setAgreedUnverified] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ export function PairingPanel({ state, session }: { state: SessionState; session:
     setProblem(null);
   }, [attention?.kind, firmware?.join('.')]);
 
-  if (state.phase === 'disconnected' || state.phase === 'connecting') {
+  if (state.phase === 'disconnected') {
     return (
       <section className="panel">
         <h2>Waiting for the keyboard</h2>
@@ -77,10 +77,9 @@ export function PairingPanel({ state, session }: { state: SessionState; session:
       </h2>
       {state.phase === 'active' && (
         <p>
-          <span className="web-only">The keyboard follows the stored profile. Changes reach it within a second.</span>
           {state.pulled === 0
-            ? ' The keyboard already matched this profile: no key records were overwritten.'
-            : ` The keyboard has taken ${state.pulled} key record${state.pulled === 1 ? '' : 's'} so far.`}
+            ? 'The keyboard already matched this profile: no key records were overwritten.'
+            : `The keyboard has taken ${state.pulled} key record${state.pulled === 1 ? '' : 's'} so far.`}
         </p>
       )}
       {state.phase === 'listening' && !attention && <p>Listening only, waiting for a few consistent heartbeats.</p>}

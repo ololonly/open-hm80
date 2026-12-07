@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LAYERS, formatVersion } from '../protocol/constants';
-import { KEYS, WASD_KEYS } from '../protocol/layout';
-import { desktop, desktopSession, useSession, webSession } from '../session/useSession';
+import { useSession } from '../session/useSession';
 import { ActuationPanel } from './ActuationPanel';
-import { ConnectionPanel } from './ConnectionPanel';
+import { LAYERS } from './constants';
 import { Diagnostics } from './Diagnostics';
+import { formatVersion } from './format';
 import { KeyboardView } from './KeyboardView';
+import { KEYS, WASD_KEYS } from './layout';
 import { LightingPanel } from './LightingPanel';
 import { PairingPanel } from './PairingPanel';
 import { ProfilePanel } from './ProfilePanel';
 
 const PHASE_TEXT = {
   disconnected: 'Not connected',
-  connecting: 'Connecting',
   listening: 'Listening only',
   active: 'Syncing',
 } as const;
@@ -57,7 +56,7 @@ export function App() {
       <div className="layers" role="tablist" aria-label="Layer shown">
         {Array.from({ length: LAYERS }, (_, i) => (
           <button key={i} role="tab" aria-selected={i === layer} onClick={() => setLayer(i)}>
-            {state.profile?.name(i) ?? `Layer ${i + 1}`}
+            {state.profile?.names[i] ?? `Layer ${i + 1}`}
             {keyboardLayer === i && <span className="on-keyboard" title="The keyboard is on this layer" />}
           </button>
         ))}
@@ -117,7 +116,7 @@ export function App() {
   );
 
   return (
-    <main className={desktop ? 'desktop' : undefined}>
+    <main className="desktop">
       <header>
         <h1>HM80 configurator</h1>
         <p className={`phase phase-${state.phase}`} role="status">
@@ -139,35 +138,19 @@ export function App() {
         </div>
       )}
 
-      {desktop ? (
-        <div className="desk">
-          <div className="main-col">
-            {stage}
-            <div className="below">
-              <ProfilePanel state={state} />
-              <Diagnostics state={state} />
-            </div>
-          </div>
-          <aside className="side">
-            {desktopSession && <PairingPanel state={state} session={desktopSession} />}
-            {settings}
-          </aside>
-        </div>
-      ) : (
-        <>
+      <div className="desk">
+        <div className="main-col">
           {stage}
-          <div className="columns">
-            <div className="column">
-              {webSession && <ConnectionPanel state={state} session={webSession} />}
-              <ProfilePanel state={state} />
-            </div>
-            <div className="column">{settings}</div>
-            <div className="column">
-              <Diagnostics state={state} />
-            </div>
+          <div className="below">
+            <ProfilePanel state={state} />
+            <Diagnostics state={state} />
           </div>
-        </>
-      )}
+        </div>
+        <aside className="side">
+          <PairingPanel state={state} />
+          {settings}
+        </aside>
+      </div>
     </main>
   );
 }

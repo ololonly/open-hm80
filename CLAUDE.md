@@ -41,7 +41,7 @@ Therefore, and not to be weakened for convenience or simpler code:
 - Tauri 2. A per-user tray app with autostart, not a Windows service.
 - The COM port, the protocol state machine and the profile live in the Rust core, which always runs. The
   React window is created on tray click and destroyed on close (a live WebView2 would eat the memory win).
-- The React UI stays, but talks to the core through Tauri commands and events instead of Web Serial.
+- The React UI talks to the core only through Tauri commands and events; the protocol lives in Rust alone.
 - The profile is a file in `%APPDATA%`, written atomically, with rotated backups.
 - No Start/Stop syncing buttons on desktop. The first connection goes through a one-time pairing (import a
   profile and confirm); after that syncing starts by itself. Confirmation is required again only if the
@@ -50,11 +50,12 @@ Therefore, and not to be weakened for convenience or simpler code:
 
 ## Repository state
 
-- `src/` — React UI. In the browser it is the Web Serial prototype (verified on a real keyboard with firmware
-  2.5.9); in Tauri the same components talk to the core through the shared `Session` interface.
-- `crates/hm80-core` — the same protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against
-  vectors from the reference Python implementation (`tests/fixtures.json`, shared with the TS tests).
-  It has no factory profile: the factory `.hmc` is a test fixture only.
+- `src/` — the React UI of the desktop window. It runs only inside Tauri and has no protocol code: it follows the
+  core's snapshots, reads the shown profile as structured data (`get_profile`) and sends commands
+  (`src/session/session.ts`). Drawing geometry and display helpers live in `src/ui`.
+- `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
+  from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
+  is a test fixture only.
 - `crates/hm80-serial` — the serial transport. `listen` only reads (hardware-verified: DTR must be asserted,
   unplug ends the loop, a busy port is detected). `serve` also writes, through one private function that only
   takes packets the `Host` built.
@@ -66,7 +67,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   "open the window when a decision is needed" follow published snapshots. Single instance uses the official
   plugin; autostart (`--autostart` = no window) uses the `auto-launch` crate directly in `CurrentUser` mode (the
   Tauri plugin writes under HKLM when elevated), both driven from Rust only. Not yet verified on screen.
-- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, web tests and build.
+- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build.
 
 ## Process
 

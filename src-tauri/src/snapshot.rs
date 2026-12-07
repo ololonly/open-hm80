@@ -1,4 +1,4 @@
-use hm80_core::{FirmwareVersion, HaltReason, Host, Mode, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE};
+use hm80_core::{Field, FirmwareVersion, HaltReason, Host, Mode, Profile, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NKEYS};
 use serde::Serialize;
 
 use crate::sync::Attention;
@@ -31,7 +31,7 @@ pub enum ProfileStatus {
     Corrupt,
 }
 
-/// Live travel of the key that moved last, in micrometers. Mirrors `RealtimeReport` in `src/protocol/host.ts`.
+/// Live travel of the key that moved last, in micrometers. Mirrors `RealtimeReport` in `src/session/session.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveKey {
@@ -93,6 +93,54 @@ pub struct Snapshot {
     pub pending_import: Option<String>,
     /// The firmware version the pairing was confirmed for.
     pub paired_firmware: Option<[u8; 3]>,
+}
+
+/// One per-key record with every field, for the window. Distances are in 0.01 mm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct KeyRecord {
+    pub travel: u16,
+    pub init: u16,
+    pub press: u16,
+    pub release: u16,
+    pub mode: u16,
+    /// What the key sends: `[type][code][extra]`.
+    pub action: [u8; 3],
+    pub action2: [u8; 3],
+    pub count: u16,
+    pub time: u16,
+}
+
+/// The profile as the window shows it: the layer names, and `keys[layer][key]` for every real key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileView {
+    pub names: [String; LAYERS],
+    pub keys: Vec<Vec<KeyRecord>>,
+}
+
+impl ProfileView {
+    /// Read every layer name and real key record of `profile`.
+    #[must_use]
+    pub fn of(profile: &Profile) -> Self {
+        let record = |layer, key| {
+            let get = |field| profile.get(layer, key, field).expect("a real key");
+            let [action, action2] = profile.actions(layer, key).expect("a real key");
+            KeyRecord {
+                travel: get(Field::Travel),
+                init: get(Field::Init),
+                press: get(Field::Press),
+                release: get(Field::Release),
+                mode: get(Field::Mode),
+                action,
+                action2,
+                count: get(Field::Count),
+                time: get(Field::Time),
+            }
+        };
+        Self {
+            names: std::array::from_fn(|layer| profile.name(layer).expect("a layer")),
+            keys: (0..LAYERS).map(|layer| (0..NKEYS).map(|key| record(layer, key)).collect()).collect(),
+        }
+    }
 }
 
 impl Snapshot {
@@ -192,6 +240,35 @@ mod tests {
         assert!(!snap.firmware_known && snap.firmware_broken);
         assert_eq!((snap.halt, snap.firmware_requests, snap.realtime), (Some("firmware-request"), 1, None));
         assert_eq!(serde_json::to_value(&snap).expect("serializes")["halt"], "firmware-request");
+    }
+
+    #[test]
+    fn profile_view_has_every_field_of_every_key() {
+        let view = ProfileView::of(&crate::store::tests::profile(100));
+        assert_eq!(view.names, ["Layer1", "Layer2", "Layer3", "Layer4", "Layer5", "Fn"]);
+        assert_eq!(view.keys.len(), LAYERS);
+        assert!(view.keys.iter().all(|layer| layer.len() == NKEYS));
+        assert_eq!(view.keys[0][0].press, 100, "the edited key");
+        // Key 47 on layer 0, as tests/fixtures.json has it from the reference.
+        assert_eq!(
+            view.keys[0][47],
+            KeyRecord {
+                travel: 330,
+                init: 0,
+                press: 200,
+                release: 200,
+                mode: 0,
+                action: [0x00, 0x04, 0xff],
+                action2: [0x00, 0x07, 0xff],
+                count: 10,
+                time: 10
+            }
+        );
+
+        let json = serde_json::to_value(&view).expect("serializes");
+        assert_eq!(json["names"][5], "Fn");
+        assert_eq!(json["keys"][0][47]["action2"], serde_json::json!([0, 7, 255]));
+        assert_eq!(json["keys"][5][83]["travel"], view.keys[5][83].travel);
     }
 
     #[test]
