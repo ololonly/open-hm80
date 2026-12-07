@@ -13,7 +13,7 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | Part | State |
 | --- | --- |
 | `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
-| `crates/hm80-serial` | Listen-only serial transport: finds the HM80's port and feeds it to `hm80-core`. Not yet run on hardware. |
+| `crates/hm80-serial` | Listen-only serial transport: finds the HM80's port and feeds it to `hm80-core`. Tested on a real HM80 (firmware 2.5.9, Windows 11). |
 | `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
 | Desktop app (Tauri) | Planned: tray, autostart, the Rust core holding the port, the React UI as its window. |
 
@@ -48,11 +48,11 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Listen to a connected keyboard (never writes to it; close HM Driver first). `--lines` picks what to do with
-DTR/RTS after opening: `none`, `dtr` or `dtr-rts`. `--seconds N` exits after N seconds.
+Listen to a connected keyboard (never writes to it; close HM Driver first). It asserts DTR, without which the
+keyboard stays silent. `--seconds N` exits after N seconds.
 
 ```powershell
-cargo run -p hm80-serial --example listen -- --lines dtr-rts --seconds 30
+cargo run -p hm80-serial --example listen -- --seconds 30
 ```
 
 ## How the keyboard behaves, and what this app does about it

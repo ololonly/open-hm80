@@ -9,24 +9,12 @@ use std::time::Duration;
 use hm80_core::{Host, PacketReader, USB_PRODUCT_ID, USB_VENDOR_ID};
 use serialport::{SerialPort, SerialPortType};
 
-/// What to do with the DTR and RTS control lines after opening the port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lines {
-    /// Leave them as `serialport` and the OS leave them. On Windows `serialport` 4.10 opens with
-    /// `DTR_CONTROL_DISABLE` and `RTS_CONTROL_DISABLE`, so both end up deasserted.
-    Untouched,
-    /// Assert DTR.
-    Dtr,
-    /// Assert DTR and RTS, like the web prototype.
-    DtrRts,
-}
-
 /// Why the keyboard could not be reached.
 #[derive(Debug)]
 pub enum Error {
     /// No HM80 is attached.
     NoDevice,
-    /// The port exists but could not be opened, most likely because the stock HM Driver holds it.
+    /// The port exists but could not be opened, most likely because the stock HM Driver holds it (confirmed on hardware).
     Busy(serialport::Error),
     /// Any other failure.
     Io(io::Error),
@@ -64,24 +52,21 @@ pub fn find_port() -> Result<String, Error> {
         .ok_or(Error::NoDevice)
 }
 
-/// Open the port found by [`find_port`] and set the control lines.
+/// Open the named port (see [`find_port`]) at 115200 baud and assert DTR, and only DTR.
 ///
 /// # Errors
-/// [`Error::Busy`] if the port can not be opened, [`Error::Io`] if setting the lines fails.
-pub fn open(port_name: &str, lines: Lines) -> Result<Box<dyn SerialPort>, Error> {
+/// [`Error::Busy`] if the port can not be opened, [`Error::Io`] if asserting DTR fails.
+pub fn open(port_name: &str) -> Result<Box<dyn SerialPort>, Error> {
     // serialport reports both "access denied" and "not found" as NoDevice on Windows. The port was just
-    // listed, so it is taken as busy; a device unplugged in between is reported as busy once.
+    // listed, so it is taken as busy; a device unplugged in between is reported as busy once. Verified on
+    // hardware: the stock HM Driver holding the port gives Busy.
     let mut port =
         serialport::new(port_name, 115_200).timeout(Duration::from_millis(200)).open().map_err(|e| match e.kind() {
             serialport::ErrorKind::NoDevice => Error::Busy(e),
             _ => e.into(),
         })?;
-    if lines != Lines::Untouched {
-        port.write_data_terminal_ready(true)?;
-    }
-    if lines == Lines::DtrRts {
-        port.write_request_to_send(true)?;
-    }
+    // The keyboard stays silent without DTR (verified on firmware 2.5.9); serialport leaves it disabled on Windows.
+    port.write_data_terminal_ready(true)?;
     Ok(port)
 }
 

@@ -1,33 +1,24 @@
 //! Listen to the HM80 and print what it reports. Never writes to the keyboard.
 //!
 //! ```text
-//! cargo run -p hm80-serial --example listen -- --lines none|dtr|dtr-rts [--seconds N]
+//! cargo run -p hm80-serial --example listen -- [--seconds N]
 //! ```
 
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
-use hm80_serial::{find_port, listen, open, Error, Lines};
+use hm80_serial::{find_port, listen, open, Error};
 
 fn usage() -> ! {
-    eprintln!("usage: listen --lines none|dtr|dtr-rts [--seconds N]");
+    eprintln!("usage: listen [--seconds N]");
     process::exit(2);
 }
 
 fn main() {
-    let mut lines = None;
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match (arg.as_str(), args.next()) {
-            ("--lines", Some(v)) => {
-                lines = Some(match v.as_str() {
-                    "none" => Lines::Untouched,
-                    "dtr" => Lines::Dtr,
-                    "dtr-rts" => Lines::DtrRts,
-                    _ => usage(),
-                });
-            }
             ("--seconds", Some(v)) => {
                 let seconds = v.parse().unwrap_or_else(|_| usage());
                 thread::spawn(move || {
@@ -39,13 +30,12 @@ fn main() {
             _ => usage(),
         }
     }
-    let lines = lines.unwrap_or_else(|| usage());
 
     let mut last_status = String::new();
     loop {
-        let status = match find_port().and_then(|name| open(&name, lines).map(|port| (name, port))) {
+        let status = match find_port().and_then(|name| open(&name).map(|port| (name, port))) {
             Ok((name, port)) => {
-                println!("found {name}, opened with lines {lines:?}");
+                println!("found {name}, opened");
                 last_status.clear();
                 match listen(port, observer()) {
                     Ok(()) => "port closed".to_owned(),
