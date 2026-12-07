@@ -10,6 +10,7 @@ mod snapshot;
 mod store;
 mod sync;
 mod tray;
+mod update;
 
 use std::sync::Mutex;
 use std::thread;
@@ -116,8 +117,8 @@ fn set_globals(app: AppHandle, globals: [u8; GLOBALS_SIZE]) -> Result<(), String
     with_core(&app, |core| core.set_globals(globals))
 }
 
-/// Start the app: load the profile, put the icon in the tray, start the core thread, then open the window unless
-/// autostart launched the app.
+/// Start the app: load the profile, put the icon in the tray, start the core and update threads, then open the
+/// window unless autostart launched the app.
 ///
 /// # Panics
 /// If Tauri fails to start.
@@ -130,6 +131,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
             let dir = app.path().app_data_dir()?;
@@ -137,6 +139,7 @@ pub fn run() {
             tray::create(app.handle())?;
             let handle = app.handle().clone();
             thread::Builder::new().name("hm80-core".into()).spawn(move || monitor::run(&handle))?;
+            update::start(app.handle())?;
             if !std::env::args_os().any(|arg| arg == tray::AUTOSTART_ARG) {
                 tray::open_window(app.handle());
             }

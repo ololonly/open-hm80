@@ -43,12 +43,36 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run tauri build
+      # The key signs the installer for the in-app updater. A release must not ship without the signature, so it
+      # fails without the key; a manual run without it (a fork) builds the installer alone.
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) { npm run tauri build }
+          elseif ($env:TAG) { throw 'The repository secret TAURI_SIGNING_PRIVATE_KEY is missing; the release needs it.' }
+          else { Write-Warning 'No TAURI_SIGNING_PRIVATE_KEY: no update signature.'; npm run tauri build -- --no-sign }
+      # latest.json is what installed apps look for, so it goes up last, once the installer is there.
       - name: Upload to the release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload $env:TAG (Get-ChildItem target/release/bundle/nsis/*.exe).FullName --clobber
+        run: |
+          $exe = Get-Item target/release/bundle/nsis/*.exe
+          gh release upload $env:TAG $exe.FullName "$($exe.FullName).sig" --clobber
+          $json = @{
+            version = $env:TAG.TrimStart('v')
+            pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = @{
+              'windows-x86_64' = @{
+                signature = [IO.File]::ReadAllText("$($exe.FullName).sig")
+                url = "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$($exe.Name)"
+              }
+            }
+          } | ConvertTo-Json -Depth 3
+          # Without a byte order mark, which a JSON parser rejects.
+          [IO.File]::WriteAllText("$PWD/latest.json", $json)
+          gh release upload $env:TAG latest.json --clobber
       - name: Upload as a workflow artifact
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
