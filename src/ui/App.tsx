@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LAYERS, formatVersion } from '../protocol/constants';
 import { KEYS, WASD_KEYS } from '../protocol/layout';
-import { useSession } from '../session/useSession';
+import { desktop, useSession } from '../session/useSession';
 import { ActuationPanel } from './ActuationPanel';
 import { ConnectionPanel } from './ConnectionPanel';
 import { Diagnostics } from './Diagnostics';
@@ -99,44 +99,49 @@ export function App() {
         <p className="caption">
           {state.profile
             ? 'Numbers show where each key actuates on this layer, in millimetres.'
-            : 'Import a profile to see and edit per-key settings.'}
+            : desktop
+              ? 'Press a key to see how far it travels.'
+              : 'Import a profile to see and edit per-key settings.'}
         </p>
       </div>
 
       <div className="columns">
         <div className="column">
           <ConnectionPanel state={state} />
-          <ProfilePanel state={state} />
+          {!desktop && <ProfilePanel state={state} />}
         </div>
-        <div className="column">
-          {state.profile ? (
-            <>
-              <div className="tabs" role="tablist" aria-label="Settings">
-                <button role="tab" aria-selected={tab === 'actuation'} onClick={() => setTab('actuation')}>
-                  Actuation
-                </button>
-                <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
-                  Lighting
-                </button>
-              </div>
-              {tab === 'actuation' ? (
-                <ActuationPanel
-                  profile={state.profile}
-                  layer={layer}
-                  selected={selectedList}
-                  syncing={state.phase === 'active'}
-                />
-              ) : (
-                <LightingPanel state={state} layer={layer} />
-              )}
-            </>
-          ) : (
-            <section className="panel">
-              <h2>Settings</h2>
-              <p>Actuation and lighting appear here once a profile is chosen.</p>
-            </section>
-          )}
-        </div>
+        {/* The desktop app only listens for now: nothing in this column works without a profile and syncing. */}
+        {!desktop && (
+          <div className="column">
+            {state.profile ? (
+              <>
+                <div className="tabs" role="tablist" aria-label="Settings">
+                  <button role="tab" aria-selected={tab === 'actuation'} onClick={() => setTab('actuation')}>
+                    Actuation
+                  </button>
+                  <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
+                    Lighting
+                  </button>
+                </div>
+                {tab === 'actuation' ? (
+                  <ActuationPanel
+                    profile={state.profile}
+                    layer={layer}
+                    selected={selectedList}
+                    syncing={state.phase === 'active'}
+                  />
+                ) : (
+                  <LightingPanel state={state} layer={layer} />
+                )}
+              </>
+            ) : (
+              <section className="panel">
+                <h2>Settings</h2>
+                <p>Actuation and lighting appear here once a profile is chosen.</p>
+              </section>
+            )}
+          </div>
+        )}
         <div className="column">
           <Diagnostics state={state} />
         </div>

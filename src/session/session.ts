@@ -28,6 +28,8 @@ export interface SessionState {
   phase: Phase;
   /** Last connection problem, in words for the user. */
   error: string | null;
+  /** Name of the serial port, where known (desktop app only). */
+  port: string | null;
   model: string | null;
   firmware: FirmwareVersion | null;
   /** Whether the reference implementation was verified against this firmware. */
@@ -43,7 +45,8 @@ export interface SessionState {
   /** Why activation is not possible right now, or null. */
   activationBlocker: string | null;
   pulled: number;
-  desyncs: number;
+  /** Stream realignments; null where not reported (desktop app). */
+  desyncs: number | null;
   realtime: RealtimeReport | null;
   /** Per-layer lighting as the keyboard reported it; null until it arrives (active mode only). */
   lighting: readonly (Uint8Array | null)[];
@@ -291,6 +294,7 @@ export class KeyboardSession {
       supported: serialSupported(),
       phase: this.phase,
       error: this.error,
+      port: null,
       model: host?.model ?? null,
       firmware,
       firmwareKnown: firmware !== null && isKnownFirmware(firmware),
