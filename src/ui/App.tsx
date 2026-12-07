@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LAYERS, formatVersion } from '../protocol/constants';
+import { KEYS, WASD_KEYS } from '../protocol/layout';
+import { useSession } from '../session/useSession';
+import { ActuationPanel } from './ActuationPanel';
+import { ConnectionPanel } from './ConnectionPanel';
+import { Diagnostics } from './Diagnostics';
+import { KeyboardView } from './KeyboardView';
+import { LightingPanel } from './LightingPanel';
+import { ProfilePanel } from './ProfilePanel';
+
+const PHASE_TEXT = {
+  disconnected: 'Not connected',
+  connecting: 'Connecting',
+  listening: 'Listening only',
+  active: 'Syncing',
+} as const;
+
+const ALL_KEYS = KEYS.map((k) => k.index);
+
+export function App() {
+  const state = useSession();
+  const [layer, setLayer] = useState(0);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [tab, setTab] = useState<'actuation' | 'lighting'>('actuation');
+
+  // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
+  const keyboardLayer = state.globals && state.globals[0]! < LAYERS ? state.globals[0]! : null;
+  useEffect(() => {
+    if (keyboardLayer !== null) setLayer(keyboardLayer);
+  }, [keyboardLayer]);
+
+  const onSelect = useCallback((key: number, additive: boolean) => {
+    setSelected((current) => {
+      if (!additive) return current.size === 1 && current.has(key) ? new Set() : new Set([key]);
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }, []);
+
+  const selectedList = useMemo(() => [...selected].sort((a, b) => a - b), [selected]);
+  const screenLines = useMemo(
+    (): [string, string] => [
+      PHASE_TEXT[state.phase],
+      state.firmware ? `firmware ${formatVersion(state.firmware)}` : 'HM80',
+    ],
+    [state.phase, state.firmware],
+  );
+
+  const stuck = state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
+
+  return (
+    <main>
+      <header>
+        <h1>HM80 configurator</h1>
+        <p className={`phase phase-${state.phase}`} role="status">
+          {PHASE_TEXT[state.phase]}
+        </p>
+      </header>
+
+      {stuck && (
+        <div className="banner" role="alert">
+          <strong>The keyboard is asking for a firmware image.</strong> It will not type and reconnects every ten
+          seconds or so until it gets one. This app never sends firmware and has stopped answering. The official HM
+          Driver on Windows (not in a virtual machine) can install it.
+        </div>
+      )}
+      {state.halt === 'identity-changed' && (
+        <div className="banner" role="alert">
+          <strong>Syncing stopped.</strong> A heartbeat reported a different model or firmware version than before.
+          Echoing a wrong version would start a firmware update, so the app went silent. Disconnect and connect again.
+        </div>
+      )}
+
+      <div className="stage">
+        <div className="layers" role="tablist" aria-label="Layer shown">
+          {Array.from({ length: LAYERS }, (_, i) => (
+            <button key={i} role="tab" aria-selected={i === layer} onClick={() => setLayer(i)}>
+              {state.profile?.name(i) ?? `Layer ${i + 1}`}
+              {keyboardLayer === i && <span className="on-keyboard" title="The keyboard is on this layer" />}
+            </button>
+          ))}
+          <span className="spacer" />
+          <button onClick={() => setSelected(new Set(ALL_KEYS))}>Select all</button>
+          <button onClick={() => setSelected(new Set(WASD_KEYS))}>WASD</button>
+          <button disabled={!selected.size} onClick={() => setSelected(new Set())}>
+            Clear selection
+          </button>
+        </div>
+        <KeyboardView
+          profile={state.profile}
+          layer={layer}
+          selected={selected}
+          realtime={state.realtime}
+          screenLines={screenLines}
+          onSelect={onSelect}
+        />
+        <p className="caption">
+          {state.profile
+            ? 'Numbers show where each key actuates on this layer, in millimetres.'
+            : 'Import a profile to see and edit per-key settings.'}
+        </p>
+      </div>
+
+      <div className="columns">
+        <div className="column">
+          <ConnectionPanel state={state} />
+          <ProfilePanel state={state} />
+        </div>
+        <div className="column">
+          {state.profile ? (
+            <>
+              <div className="tabs" role="tablist" aria-label="Settings">
+                <button role="tab" aria-selected={tab === 'actuation'} onClick={() => setTab('actuation')}>
+                  Actuation
+                </button>
+                <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
+                  Lighting
+                </button>
+              </div>
+              {tab === 'actuation' ? (
+                <ActuationPanel
+                  profile={state.profile}
+                  layer={layer}
+                  selected={selectedList}
+                  syncing={state.phase === 'active'}
+                />
+              ) : (
+                <LightingPanel state={state} layer={layer} />
+              )}
+            </>
+          ) : (
+            <section className="panel">
+              <h2>Settings</h2>
+              <p>Actuation and lighting appear here once a profile is chosen.</p>
+            </section>
+          )}
+        </div>
+        <div className="column">
+          <Diagnostics state={state} />
+        </div>
+      </div>
+    </main>
+  );
+}
