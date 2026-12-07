@@ -69,7 +69,11 @@ Therefore, and not to be weakened for convenience or simpler code:
   Tauri plugin writes under HKLM when elevated), both driven from Rust only. Not yet verified on screen.
   Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
   refuses any edit that takes the last Fn key off a layer among 0-4 that had one; not yet verified on hardware.
-- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build.
+- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
+  only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
+  the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
+  the same PR, or CI will silently skip changes to it.
+- `.github/workflows/commits.yml` — the commit prefix and PR title check; runs on every PR.
 
 ## Process
 
@@ -93,9 +97,13 @@ Therefore, and not to be weakened for convenience or simpler code:
 - Every commit on a PR branch starts with a Conventional Commits prefix: `feat`, `fix`, `perf`, `docs`,
   `refactor`, `test`, `ci`, `chore`; `!` after the type or a `BREAKING CHANGE:` footer for breaking changes. PRs
   are merged with merge commits (squash is disabled), so every branch commit lands on `main`, and release-please
-  reads them to pick the next version and write `CHANGELOG.md`. PR titles follow the same convention. CI checks
-  both.
+  reads them to pick the next version and write `CHANGELOG.md`. A PR title is a plain sentence without a
+  prefix: GitHub copies it into the merge commit body, release-please reads that too, and a prefixed title would
+  repeat the changelog entry. CI checks both.
 - Releases happen only by merging the release-please PR (`.github/workflows/release.yml`), which also builds the
   NSIS installer and attaches it to the release. Never bump versions by hand: release-please updates
   `Cargo.toml`, `Cargo.lock`, `package.json` and `package-lock.json` (see `release-please-config.json`).
   `tauri.conf.json` has no version on purpose; Tauri takes the one from `Cargo.toml`.
+- The release build signs the installer for the in-app updater with the repository secret
+  `TAURI_SIGNING_PRIVATE_KEY` and uploads it with its `.sig` and `latest.json`. Never regenerate the updater key pair
+  or change `plugins.updater.pubkey` casually: installed apps accept only updates signed with the current key.

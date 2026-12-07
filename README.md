@@ -78,6 +78,19 @@ it for the same reason after you close it.
 **One instance.** Starting the app again only brings the running instance's window forward; the second process
 exits before it touches the port or the files.
 
+**Updates.** About 30 seconds after it starts and then every 6 hours, the installed app fetches
+`https://github.com/ololonly/open-hm80/releases/latest/download/latest.json`; "Check for updates…" in the tray menu
+checks at once. GitHub is the only server the app contacts (that file, and the installer when you choose Install),
+with a plain request that carries no data about you or the keyboard. When a newer
+version is out, the app asks first: Install or Later. Install downloads the installer from the GitHub release, checks
+its signature against the public key built into the app, and runs it without questions (a progress bar, no
+administrator rights); the app exits, which closes the keyboard's port, and the installer starts the new version.
+Syncing pauses for those seconds; the keyboard keeps working on the settings it stores. The window reopens only if it
+was open when the update was found. Later is not asked again for the same version until the app restarts or you
+check by hand. A failed background check (offline, no release file yet, a bad signature) changes nothing and says
+nothing; a check you started shows the error. Installing is refused while an imported profile waits for
+confirmation. Development builds never update.
+
 **Start with Windows.** Off by default; toggle it in the tray menu. It adds the value `open-hm80` under
 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` (always the current user's hive, even if the
 app runs as administrator), the command line being the app's path with `--autostart`, and marks it enabled under
@@ -119,6 +132,16 @@ patch version; other types do not make a release on their own.
 
 To test the installer build without a release, run the Release workflow by hand (Actions → Release → Run
 workflow); the installer is attached to the run as an artifact.
+
+**Update signing.** Next to the installer each release carries `open-hm80_<version>_x64-setup.exe.sig` and
+`latest.json`, which the installed apps read. The `.sig` is a minisign signature made with the updater key pair, not
+Windows code signing: the installer stays unsigned for SmartScreen. The public key is in `src-tauri/tauri.conf.json`
+(`plugins.updater.pubkey`); the private key (no password) is the repository secret `TAURI_SIGNING_PRIVATE_KEY`.
+Without that secret the release build fails; a manual run without it (on a fork) builds the installer without a
+signature. Keep a safe copy of the private key: an installed app only accepts updates signed with it, so if it is lost,
+every installed copy has to be updated once by hand to a version with a new public key.
+
+v0.2.0 and older have no updater: install the first version with updates by hand once.
 
 ## How the keyboard behaves, and what this app does about it
 

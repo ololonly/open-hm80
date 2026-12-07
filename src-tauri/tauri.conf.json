@@ -24,10 +24,21 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "windows": {
       "nsis": {
         "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM4RDE4MTlGOEUxRUJDRDcKUldUWHZCNk9uNEhST0ZuWVpsL2hRRXhyMlRVNTdIWjkra3NqTnRGUmFuUFFuWkxUcjlLL1ovb2sK",
+      "endpoints": ["https://github.com/ololonly/open-hm80/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

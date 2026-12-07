@@ -21,6 +21,8 @@ serde_json = "1"
 tauri = { version = "2.11", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"
+# Without the default `zip`: it only reads the zipped updaters of Tauri v1.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 
 [lints]
