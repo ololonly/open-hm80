@@ -5,6 +5,7 @@ import { LAYERS } from './constants';
 import { Diagnostics } from './Diagnostics';
 import { formatVersion } from './format';
 import { KeyboardView } from './KeyboardView';
+import { KeysPanel } from './KeysPanel';
 import { KEYS, WASD_KEYS } from './layout';
 import { LightingPanel } from './LightingPanel';
 import { PairingPanel } from './PairingPanel';
@@ -22,7 +23,7 @@ export function App() {
   const state = useSession();
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [tab, setTab] = useState<'actuation' | 'lighting'>('actuation');
+  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys'>('actuation');
 
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
   const keyboardLayer = state.globals && state.globals[0]! < LAYERS ? state.globals[0]! : null;
@@ -77,7 +78,7 @@ export function App() {
       />
       <p className="caption">
         {state.profile
-          ? 'Numbers show where each key actuates on this layer, in millimetres.'
+          ? 'Numbers show where each key actuates on this layer, in millimetres. A dot marks a key that sends something else than out of the box.'
           : 'Import a profile to see and edit per-key settings.'}
       </p>
     </div>
@@ -94,6 +95,9 @@ export function App() {
             <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
               Lighting
             </button>
+            <button role="tab" aria-selected={tab === 'keys'} onClick={() => setTab('keys')}>
+              Keys
+            </button>
           </div>
           {tab === 'actuation' ? (
             <ActuationPanel
@@ -102,14 +106,16 @@ export function App() {
               selected={selectedList}
               syncing={state.phase === 'active'}
             />
-          ) : (
+          ) : tab === 'lighting' ? (
             <LightingPanel state={state} layer={layer} />
+          ) : (
+            <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} />
           )}
         </>
       ) : (
         <section className="panel">
           <h2>Settings</h2>
-          <p>Actuation and lighting appear here once a profile is chosen.</p>
+          <p>Actuation, lighting and key assignments appear here once a profile is chosen.</p>
         </section>
       )}
     </>
