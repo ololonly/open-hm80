@@ -9,12 +9,13 @@ mod monitor;
 mod snapshot;
 mod store;
 mod sync;
+mod tray;
 
 use std::sync::Mutex;
 use std::thread;
 
 use hm80_core::{Actuation, GLOBALS_SIZE, LIGHTING_SIZE};
-use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
 
 pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
@@ -114,25 +115,30 @@ fn set_globals(app: AppHandle, globals: [u8; GLOBALS_SIZE]) -> Result<(), String
     with_core(&app, |core| core.set_globals(globals))
 }
 
-/// Start the app: load the profile, start the core thread, then the main window from `tauri.conf.json`.
+/// Start the app: load the profile, put the icon in the tray, start the core thread, then open the window unless
+/// autostart launched the app.
 ///
 /// # Panics
 /// If Tauri fails to start.
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // First: a second instance must exit before any other setup, and never reach the port or the profile.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|arg| arg == tray::AUTOSTART_ARG) {
+                tray::open_window(app);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
             let dir = app.path().app_data_dir()?;
             app.manage(Mutex::new(sync::Core::new(store::Store::new(dir))));
+            tray::create(app.handle())?;
             let handle = app.handle().clone();
             thread::Builder::new().name("hm80-core".into()).spawn(move || monitor::run(&handle))?;
-            // The window is built here, not from the config alone, so that release builds can switch the browser
-            // shortcuts (F5, Ctrl+R/F/P, ...) off while dev builds keep them and the devtools.
-            let window = app.config().app.windows[0].clone();
-            WebviewWindowBuilder::from_config(app.handle(), &window)?
-                .browser_accelerator_keys(cfg!(debug_assertions))
-                .build()?;
+            if !std::env::args_os().any(|arg| arg == tray::AUTOSTART_ARG) {
+                tray::open_window(app.handle());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -146,6 +152,12 @@ pub fn run() {
             set_lighting,
             set_globals
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running the Tauri application");
+    app.run(|_, event| {
+        // Closing the last window must not end the app; Quit exits with a code and is not prevented.
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            api.prevent_exit();
+        }
+    });
 }

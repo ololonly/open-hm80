@@ -15,7 +15,7 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
 | `crates/hm80-serial` | Serial transport: finds the HM80's port and feeds it to `hm80-core`. `listen` only reads (tested on a real HM80, firmware 2.5.9, Windows 11); `serve` also writes the packets the `Host` builds (not yet tested on hardware). |
 | `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
-| `src-tauri` | Desktop app (Tauri 2): the Rust core holds the port, the profile file and the pairing, and syncs by itself once paired. Listening was tested on hardware; pairing and syncing not yet. Planned: tray, autostart. |
+| `src-tauri` | Desktop app (Tauri 2): the Rust core holds the port, the profile file and the pairing, and syncs by itself once paired. Lives in the tray, single instance, optional start with Windows. Listening was tested on hardware; pairing and syncing not yet. |
 
 The prototype can: connect, read model / firmware / live key travel, import and export `.hmc` profiles, edit
 per-key actuation and rapid trigger, per-layer lighting and a few global settings, and show a packet log.
@@ -76,6 +76,23 @@ identity change. A missing or unreadable profile is never replaced by factory de
 
 All of them are written to a temporary file first and then renamed over the old one. If the app stops between
 writing the profile and the pairing, the two no longer match and the app asks again.
+
+**Tray.** The app lives in the system tray and keeps syncing with no window open. Closing the window destroys it
+(its WebView2 processes exit) but not the app. Left-click the tray icon to open the window; the menu has Open,
+Start with Windows and Quit. Quit ends the app; the keyboard keeps working on the settings it stores. The tooltip
+says what the app does: syncing, listening, needs attention, broken firmware or halted (listening only), port
+busy (close HM Driver), or keyboard not connected. When a decision is needed (not paired, firmware changed, profile
+missing, unreadable or changed outside the app) and no window is open, the app opens it once; it does not reopen
+it for the same reason after you close it.
+
+**One instance.** Starting the app again only brings the running instance's window forward; the second process
+exits before it touches the port or the files.
+
+**Start with Windows.** Off by default; toggle it in the tray menu. It adds the value `open-hm80` under
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` (always the current user's hive, even if the
+app runs as administrator), the command line being the app's path with `--autostart`, and marks it enabled under
+`...\CurrentVersion\Explorer\StartupApproved\Run`. It is listed in Task Manager → Startup apps; disabling it there
+also unticks the menu item. With `--autostart` the app starts in the tray without a window.
 
 ## Test the Rust core
 
