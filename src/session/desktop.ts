@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { LAYERS, type FirmwareVersion } from '../protocol/constants';
 import type { HaltReason, RealtimeReport } from '../protocol/host';
 import { Profile, type ActuationValues } from '../protocol/profile';
+import { installKeyGuard } from './keyGuard';
 import type { Attention, Session, SessionState } from './session';
 
 /** What the Rust core publishes: `Snapshot` in src-tauri/src/snapshot.rs. */
@@ -82,6 +83,7 @@ export class DesktopSession implements Session {
         if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
       });
     }
+    installKeyGuard();
     let heard = false;
     void listen<CoreSnapshot>('state', (event) => {
       heard = true;
