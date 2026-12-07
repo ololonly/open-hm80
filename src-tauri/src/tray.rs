@@ -71,6 +71,7 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         &[
             &MenuItem::with_id(app, "open", "Open", true, None::<&str>)?,
             &autostart,
+            &MenuItem::with_id(app, "update", "Check for updates…", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
