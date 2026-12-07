@@ -97,3 +97,6 @@ Therefore, and not to be weakened for convenience or simpler code:
   NSIS installer and attaches it to the release. Never bump versions by hand: release-please updates
   `Cargo.toml`, `Cargo.lock`, `package.json` and `package-lock.json` (see `release-please-config.json`).
   `tauri.conf.json` has no version on purpose; Tauri takes the one from `Cargo.toml`.
+- The release build signs the installer for the in-app updater with the repository secret
+  `TAURI_SIGNING_PRIVATE_KEY` and uploads it with its `.sig` and `latest.json`. Never regenerate the updater key pair
+  or change `plugins.updater.pubkey` casually: installed apps accept only updates signed with the current key.
