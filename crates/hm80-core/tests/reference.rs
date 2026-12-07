@@ -2,8 +2,9 @@
 //! (`scripts/gen_fixtures.py`, shared with the TypeScript suite), plus the safety rules of the host.
 
 use hm80_core::{
-    cmd, pkt, ActivationBlocker, Actuation, ActuationProblem, Field, FirmwareVersion, HaltReason, Host, Mode, Packet,
-    PacketReader, Profile, ProfileError, Realtime, LAYERS, MIN_STABLE_HEARTBEATS, PROFILE_SIZE,
+    cmd, pkt, Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field, FirmwareVersion,
+    HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError, Realtime, LAYERS,
+    MIN_STABLE_HEARTBEATS, NKEYS, PROFILE_SIZE,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -379,4 +380,286 @@ fn firmware_versions_are_classified() {
     assert!(!FirmwareVersion([2, 5, 8]).is_known());
     assert!(FirmwareVersion([2, 5, 8]).is_broken());
     assert_eq!(FirmwareVersion([2, 5, 9]).to_string(), "2.5.9");
+}
+
+fn action(hex: &Value) -> Action {
+    Action(from_hex(hex.as_str().expect("fixture is a string")).try_into().expect("an action is 3 bytes"))
+}
+
+fn num(value: &Value) -> u16 {
+    u16::try_from(value.as_u64().expect("fixture is a number")).expect("fixture fits 16 bits")
+}
+
+fn usize_of(value: &Value) -> usize {
+    usize::try_from(value.as_u64().expect("fixture is a number")).expect("fixture fits usize")
+}
+
+/// A factory profile with some record bytes replaced, built the way the official app stores it.
+fn profile_with(patches: &[(usize, usize, usize, &[u8])]) -> Profile {
+    use std::io::Write;
+    let mut raw = factory().raw().to_vec();
+    for &(layer, key, offset, bytes) in patches {
+        let o = 0x13b0 + (layer * 110 + key) * 18 + offset;
+        raw[o..o + bytes.len()].copy_from_slice(bytes);
+    }
+    let mut encoder = flate2::write::ZlibEncoder::new(
+        u32::try_from(PROFILE_SIZE).unwrap().to_be_bytes().to_vec(),
+        flate2::Compression::default(),
+    );
+    encoder.write_all(&raw).unwrap();
+    let profile = Profile::from_hmc(&encoder.finish().unwrap()).unwrap();
+    assert_eq!(profile.raw(), raw);
+    profile
+}
+
+#[test]
+fn bindings_read_like_the_reference() {
+    let fx = fixtures();
+    let p = factory();
+    let fields = &fx["fields_0_47"];
+    let b = p.binding(0, 47).unwrap();
+    assert_eq!(u16::from(u8::from(b.mode)), num(&fields["mode"]));
+    assert_eq!((b.action, b.action2), (action(&fields["action"]), action(&fields["action2"])));
+    assert_eq!((b.count, b.time, b.jitter), (num(&fields["count"]), num(&fields["time"]), false));
+    for layer in 0..LAYERS {
+        for key in 0..NKEYS {
+            assert_eq!(p.binding(layer, key).unwrap().action, action(&fx["factory_actions"][layer][key]));
+        }
+    }
+    assert_eq!(p.binding(0, 110), Err(ProfileError::NoSuchRecord { layer: 0, key: 110 }));
+}
+
+#[test]
+fn known_actions_are_the_ones_the_reference_offers() {
+    let fx = fixtures();
+    let mut offered: Vec<Action> =
+        fx["factory_actions"].as_array().unwrap().iter().flat_map(|l| l.as_array().unwrap()).map(action).collect();
+    offered.extend(fx["media_keys"].as_array().unwrap().iter().map(|m| action(&m[0])));
+    for group in fx["function_groups"].as_array().unwrap() {
+        let kind = u8::try_from(group[0].as_u64().unwrap()).unwrap();
+        offered.extend(
+            group[1]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| Action([kind, u8::try_from(c.as_u64().unwrap()).unwrap(), 0xff])),
+        );
+    }
+    for kind in 0..=u8::MAX {
+        for code in 0..=u8::MAX {
+            let a = Action([kind, code, 0xff]);
+            assert_eq!(a.is_known(), offered.contains(&a), "{a:?}");
+            if a.is_known() && code != 0xff {
+                assert!(
+                    fx["actions"][kind.to_string()][code.to_string()].is_string(),
+                    "{a:?} is named by the reference"
+                );
+            }
+        }
+    }
+    assert!(action(&fx["no_action"]).is_known() && Action::NONE == action(&fx["no_action"]));
+    assert!(Action::FN.is_known());
+    assert!(!Action([0, 4, 0]).is_known(), "extra must be 0xFF");
+    assert!(!Action([6, 0, 0xff]).is_known() && !Action([5, 0, 0xff]).is_known() && !Action([1, 1, 0xff]).is_known());
+}
+
+#[test]
+fn key_modes_match_the_reference() {
+    let fx = fixtures();
+    let modes = &fx["key_modes"];
+    let range = |name: &str| (num(&fx[name][0]), num(&fx[name][1]));
+    let ((count_min, count_max), (time_min, time_max)) = (range("count_range"), range("time_range"));
+    assert_eq!(num(&fx["jitter"]), 0x8000);
+    let parsed: Vec<u64> = fx["parse_layer_modes"].as_array().unwrap().iter().map(|m| m.as_u64().unwrap()).collect();
+    for m in 0..=u8::MAX {
+        let mode = KeyMode::from(m);
+        assert_eq!(u8::from(mode), m);
+        let spec = &modes[m.to_string()];
+        let plain = KeyBinding {
+            mode,
+            action: Action([0, 4, 0xff]),
+            action2: Action::NONE,
+            count: count_min,
+            time: time_min,
+            jitter: false,
+        };
+        if spec.is_null() {
+            assert_eq!(plain.check(), Err(BindingProblem::ModeNotSettable(mode)), "mode {m}");
+            continue;
+        }
+        assert!(parsed.contains(&u64::from(m)), "the reference's layer files accept mode {m}");
+        let [second, count, time, jitter] =
+            [&spec[1], &spec[2], &spec[3], &spec[4]].map(|v| !v.is_null() && v != false);
+        let ok = KeyBinding { action2: if second { Action([0, 5, 0xff]) } else { Action::NONE }, ..plain };
+        assert_eq!(ok.check(), Ok(()), "mode {m}");
+        assert_eq!(KeyBinding { count: count_max, time: time_max, ..ok }.check(), Ok(()), "mode {m}");
+        let swapped = KeyBinding { action2: if second { Action::NONE } else { Action([0, 5, 0xff]) }, ..ok };
+        assert_eq!(
+            swapped.check(),
+            Err(if second {
+                BindingProblem::MissingAction
+            } else {
+                BindingProblem::UnusedSecondAction(Action([0, 5, 0xff]))
+            }),
+            "mode {m}"
+        );
+        for bad in [count_min - 1, count_max + 1] {
+            let expected = if count { Err(BindingProblem::CountOutOfRange(bad)) } else { Ok(()) };
+            assert_eq!(KeyBinding { count: bad, ..ok }.check(), expected, "mode {m}");
+        }
+        for bad in [time_min - 1, time_max + 1] {
+            let expected = if time { Err(BindingProblem::TimeOutOfRange(bad)) } else { Ok(()) };
+            assert_eq!(KeyBinding { time: bad, ..ok }.check(), expected, "mode {m}");
+        }
+        let expected = if jitter { Ok(()) } else { Err(BindingProblem::JitterUnsupported) };
+        assert_eq!(KeyBinding { jitter: true, ..ok }.check(), expected, "mode {m}");
+    }
+    assert!(!parsed.contains(&7), "the reference rejects mode 7 in a layer file");
+}
+
+#[test]
+fn binding_edits_match_the_reference() {
+    let fx = fixtures();
+    let original = factory();
+    let mut p = original.clone();
+    let edits = fx["binding_edits"].as_array().unwrap();
+    for edit in edits {
+        let (layer, key, fields) = (usize_of(&edit[0]), usize_of(&edit[1]), &edit[2]);
+        let mut b = p.binding(layer, key).unwrap();
+        b.mode = KeyMode::from(u8::try_from(fields["mode"].as_u64().unwrap()).unwrap());
+        b.action = action(&fields["action"]);
+        b.action2 = action(&fields["action2"]);
+        if !fields["count"].is_null() {
+            b.count = num(&fields["count"]);
+        }
+        if !fields["time"].is_null() {
+            let time = num(&fields["time"]);
+            (b.time, b.jitter) = (time & 0x7fff, time & 0x8000 != 0);
+        }
+        p.set_binding(layer, key, b).unwrap();
+        assert_eq!(p.binding(layer, key), Ok(b));
+    }
+    assert_eq!(p.crcs().to_vec(), u32s(&fx["binding_crcs"]));
+    assert_eq!(to_hex(&Sha256::digest(p.raw())), fx["binding_raw_sha"].as_str().unwrap());
+    assert_eq!(original.crcs().to_vec(), u32s(&fx["crcs"]), "the original is untouched");
+    let mut host = active_host(p, [2, 5, 7]);
+    for (edit, reply) in edits.iter().zip(fx["binding_pull_replies"].as_array().unwrap()) {
+        let pull = pkt(&[
+            cmd::PULL_RECORD,
+            u8::try_from(usize_of(&edit[0])).unwrap(),
+            u8::try_from(usize_of(&edit[1])).unwrap(),
+        ]);
+        assert_eq!(host.handle(&pull).map(|r| to_hex(&r)).as_deref(), reply.as_str());
+    }
+}
+
+#[test]
+fn unknown_stored_values_are_read_and_kept_as_they_are() {
+    let p = profile_with(&[
+        (0, 5, 7, &[5, 6, 1, 2, 5, 0, 0xff, 0xff, 0xff, 0xff, 0xff]),
+        (1, 6, 7, &[7, 9, 9, 9, 1, 0x11, 0x22, 0, 0, 0x34, 0x12]),
+        (2, 83, 7, &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x80, 0, 0, 0x80]),
+    ]);
+    let before = p.raw().to_vec();
+    let stored = |b: KeyBinding| {
+        let mut bytes = vec![u8::from(b.mode)];
+        bytes.extend(b.action.0);
+        bytes.extend(b.action2.0);
+        bytes.extend(b.count.to_le_bytes());
+        bytes.extend((b.time | if b.jitter { 0x8000 } else { 0 }).to_le_bytes());
+        bytes
+    };
+    for (layer, key) in [(0, 5), (1, 6), (2, 83)] {
+        let b = p.binding(layer, key).unwrap();
+        assert_eq!(stored(b), p.record(layer, key).unwrap()[7..], "{layer}:{key}");
+        assert!(b.check().is_err(), "{layer}:{key}");
+        let mut copy = p.clone();
+        assert!(matches!(copy.set_binding(layer, key, b), Err(ProfileError::Binding(_))));
+        assert_eq!(copy, p, "a refused binding changes nothing");
+    }
+    assert_eq!(p.binding(0, 5).unwrap().mode, KeyMode::Cover);
+    assert_eq!(p.binding(1, 6).unwrap().mode, KeyMode::Unknown(7));
+    assert_eq!(p.binding(2, 83).unwrap().mode, KeyMode::Unknown(0xff));
+    assert_eq!(p.raw(), before, "reading changes nothing");
+    assert_eq!(Profile::from_hmc(&p.to_hmc()).unwrap().raw(), before);
+}
+
+#[test]
+fn bindings_are_validated_before_they_are_written() {
+    let plain = KeyBinding {
+        mode: KeyMode::Press,
+        action: Action::NONE,
+        action2: Action::NONE,
+        count: 10,
+        time: 10,
+        jitter: false,
+    };
+    assert_eq!(plain.check(), Ok(()), "a key that does nothing");
+    assert_eq!(KeyBinding { action: Action::FN, ..plain }.check(), Ok(()));
+    for bad in
+        [Action([6, 0, 0xff]), Action([5, 1, 0xff]), Action([1, 1, 0xff]), Action([3, 13, 0xff]), Action([0, 4, 0])]
+    {
+        assert_eq!(KeyBinding { action: bad, ..plain }.check(), Err(BindingProblem::UnknownAction(bad)));
+        assert_eq!(KeyBinding { action2: bad, ..plain }.check(), Err(BindingProblem::UnknownAction(bad)));
+    }
+    let rapid = KeyBinding { mode: KeyMode::RapidFire, action: Action([0, 4, 0xff]), time: 50, ..plain };
+    assert_eq!(rapid.check(), Ok(()));
+    assert_eq!(KeyBinding { action: Action::NONE, ..rapid }.check(), Err(BindingProblem::MissingAction));
+    assert_eq!(KeyBinding { action: Action::FN, ..rapid }.check(), Err(BindingProblem::LayerFunctionWithMode));
+    assert_eq!(
+        KeyBinding { action: Action([4, 2, 0xff]), ..rapid }.check(),
+        Err(BindingProblem::LayerFunctionWithMode)
+    );
+    let tap_hold = KeyBinding { mode: KeyMode::ShortLong, action2: Action([4, 0x16, 0xff]), ..rapid };
+    assert_eq!(tap_hold.check(), Err(BindingProblem::LayerFunctionWithMode));
+    assert_eq!(KeyBinding { time: 0x8000, ..plain }.check(), Err(BindingProblem::TimeOutOfRange(0x8000)));
+    assert_eq!(
+        KeyBinding { mode: KeyMode::Cover, ..plain }.check(),
+        Err(BindingProblem::ModeNotSettable(KeyMode::Cover))
+    );
+
+    let mut p = factory();
+    let leftover = p.binding(0, 47).unwrap();
+    assert_eq!(leftover.check(), Err(BindingProblem::UnusedSecondAction(Action([0, 7, 0xff]))), "factory A on layer 0");
+    assert_eq!(
+        p.set_binding(0, 3, KeyBinding { action: Action::FN, ..rapid }),
+        Err(ProfileError::Binding(BindingProblem::LayerFunctionWithMode))
+    );
+    assert_eq!(p, factory());
+    assert_eq!(p.set_binding(6, 0, plain), Err(ProfileError::NoSuchRecord { layer: 6, key: 0 }));
+}
+
+#[test]
+fn fn_reachability_follows_the_keys_bound_to_fn() {
+    let mut p = factory();
+    assert_eq!(p.fn_reachable(), [true; 5]);
+    let fn_key = p.binding(2, 79).unwrap();
+    p.set_binding(2, 79, KeyBinding { action: Action([0, 0x2c, 0xff]), ..fn_key }).unwrap();
+    assert_eq!(p.fn_reachable(), [true, true, false, true, true]);
+    p.set_binding(2, 0, KeyBinding { action: Action::FN, ..fn_key }).unwrap();
+    assert_eq!(p.fn_reachable(), [true; 5]);
+    p.set(3, 79, Field::Mode, 1).unwrap(); // only a raw write can put a mode on the Fn key
+    assert_eq!(p.fn_reachable(), [true, true, true, false, true]);
+    let mut fn_layer_only = factory();
+    fn_layer_only.set_binding(5, 0, KeyBinding { action: Action::FN, ..fn_key }).unwrap();
+    assert_eq!(fn_layer_only.fn_reachable(), [true; 5], "the Fn layer is not counted");
+}
+
+#[test]
+fn factory_bindings_match_the_factory_profile() {
+    let p = factory();
+    for layer in 0..LAYERS {
+        for key in 0..NKEYS {
+            let default = KeyBinding::factory(layer, key).unwrap();
+            let mut stored = p.binding(layer, key).unwrap();
+            if layer < 2 && (key == 47 || key == 49) {
+                assert_ne!(stored.action2, Action::NONE, "the A/D leftover is still in the factory profile");
+                stored.action2 = Action::NONE;
+            }
+            assert_eq!(default, stored, "{layer}:{key}");
+            assert_eq!(default.check(), Ok(()), "{layer}:{key}");
+        }
+    }
+    assert_eq!(KeyBinding::factory(6, 0), Err(ProfileError::NoSuchRecord { layer: 6, key: 0 }));
+    assert_eq!(KeyBinding::factory(0, NKEYS), Err(ProfileError::NoSuchRecord { layer: 0, key: NKEYS }));
 }
