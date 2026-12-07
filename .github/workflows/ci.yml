@@ -10,6 +10,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  commits:
+    name: Conventional Commits
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # release-please reads every commit that lands on main (PRs are merged with merge commits).
+      - name: Check the PR title and commit subjects
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if { printf '%s\n' "$TITLE"; git log --no-merges --format=%s "$BASE..$HEAD"; } \
+              | grep -Ev '^(feat|fix|perf|docs|refactor|test|ci|chore)(\([^)]+\))?!?: .'; then
+            echo "::error::The lines above lack a Conventional Commits prefix (see CLAUDE.md)."
+            exit 1
+          fi
+
   core:
     name: Rust (core, serial, desktop app)
     runs-on: windows-latest
