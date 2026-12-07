@@ -91,6 +91,28 @@ keyboard stays silent. `--seconds N` exits after N seconds.
 cargo run -p hm80-serial --example listen -- --seconds 30
 ```
 
+## Releases
+
+The Windows installer (`open-hm80_<version>_x64-setup.exe`) is attached to each
+[GitHub release](https://github.com/ololonly/open-hm80/releases). It installs for the current user only, without
+administrator rights. It is not code-signed, so SmartScreen warns "Windows protected your PC" on first run:
+choose "More info", then "Run anyway". WebView2 ships with Windows 11; on a system without it the installer
+downloads it.
+
+Releases are made by [release-please](https://github.com/googleapis/release-please): every push to `main` updates
+an open release PR with the next version and the changelog (`CHANGELOG.md`), computed from the commit messages.
+Merging that PR tags `v<version>`, creates the release and builds and attaches the installer. Never bump versions
+by hand.
+
+So every commit, and every PR title, follows [Conventional Commits](https://www.conventionalcommits.org/):
+`feat:`, `fix:`, `perf:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`; `!` after the type or a
+`BREAKING CHANGE:` footer marks a breaking change. PRs are merged with merge commits, so every branch commit lands
+on `main`. While the version is 0.x, `feat` and breaking changes bump the minor version and `fix` and `perf` the
+patch version; other types do not make a release on their own.
+
+To test the installer build without a release, run the Release workflow by hand (Actions → Release → Run
+workflow); the installer is attached to the run as an artifact.
+
 ## How the keyboard behaves, and what this app does about it
 
 Two properties of the HM80 protocol explain most of the trouble with the stock software:
