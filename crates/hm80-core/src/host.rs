@@ -391,7 +391,7 @@ impl Host {
         let mut body = [0; 1 + 3 + LAYERS * 4 + 1];
         body[0] = cmd::HEARTBEAT;
         body[1..4].copy_from_slice(&session.firmware.0);
-        for (chunk, crc) in body[4..].chunks_exact_mut(4).zip(session.profile.crcs()) {
+        for (chunk, crc) in body[4..].as_chunks_mut::<4>().0.iter_mut().zip(session.profile.crcs()) {
             chunk.copy_from_slice(&crc.to_le_bytes());
         }
         // The last byte flags the official app's calibration page; left at 0.
@@ -401,7 +401,7 @@ impl Host {
     /// Whole calibration table, five keys a packet; `0xFE` in byte 7 marks a single key that was just calibrated.
     fn on_calibration(&mut self, p: &Packet) {
         let entries = if p[7] == 0xfe { 1 } else { 5 };
-        for entry in p[1..].chunks_exact(6).take(entries) {
+        for entry in p[1..].as_chunks::<6>().0.iter().take(entries) {
             let key = entry[0];
             if usize::from(key) < NKEYS {
                 let (rest, bottom) =

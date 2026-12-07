@@ -267,7 +267,7 @@ mod tests {
     }
 
     fn packets(bytes: &[u8]) -> Vec<Packet> {
-        bytes.chunks_exact(PACKET_SIZE).map(|p| p.try_into().expect("whole packets")).collect()
+        bytes.as_chunks::<PACKET_SIZE>().0.to_vec()
     }
 
     #[test]

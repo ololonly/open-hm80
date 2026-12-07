@@ -77,7 +77,7 @@ export function PairingPanel({ state, session }: { state: SessionState; session:
       </h2>
       {state.phase === 'active' && (
         <p>
-          The keyboard follows the stored profile. Changes reach it within a second.
+          <span className="web-only">The keyboard follows the stored profile. Changes reach it within a second.</span>
           {state.pulled === 0
             ? ' The keyboard already matched this profile: no key records were overwritten.'
             : ` The keyboard has taken ${state.pulled} key record${state.pulled === 1 ? '' : 's'} so far.`}

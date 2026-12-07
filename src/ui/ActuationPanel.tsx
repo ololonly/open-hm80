@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { ACTUATION_PRESETS } from '../protocol/constants';
 import { KEY_LABELS } from '../protocol/layout';
 import { actuationProblem, type ActuationValues, type Profile } from '../protocol/profile';
-import { session } from '../session/useSession';
+import { desktop, session } from '../session/useSession';
 import { mm } from './format';
 
 interface Props {
@@ -62,14 +62,25 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
     );
   };
 
+  const how = (
+    <p>
+      A key triggers once it is pressed past the initial actuation plus the actuation distance. After that it works as
+      a rapid trigger: it triggers again each time it goes down by the actuation distance and releases when it comes up
+      by the reset distance.
+    </p>
+  );
+
   return (
     <section className="panel">
       <h2>Actuation</h2>
-      <p>
-        A key triggers once it is pressed past the initial actuation plus the actuation distance. After that it works
-        as a rapid trigger: it triggers again each time it goes down by the actuation distance and releases when it
-        comes up by the reset distance.
-      </p>
+      {desktop ? (
+        <details className="how">
+          <summary>How it works</summary>
+          {how}
+        </details>
+      ) : (
+        how
+      )}
       {FIELDS.map(({ field, label, min, hint }) => (
         <div className="field" key={field}>
           <label htmlFor={`${id}-${field}`}>{label}</label>

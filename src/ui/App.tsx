@@ -49,7 +49,72 @@ export function App() {
     [state.phase, state.firmware],
   );
 
-  const stuck = state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
+  const stuck =
+    state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
+
+  const stage = (
+    <div className="stage">
+      <div className="layers" role="tablist" aria-label="Layer shown">
+        {Array.from({ length: LAYERS }, (_, i) => (
+          <button key={i} role="tab" aria-selected={i === layer} onClick={() => setLayer(i)}>
+            {state.profile?.name(i) ?? `Layer ${i + 1}`}
+            {keyboardLayer === i && <span className="on-keyboard" title="The keyboard is on this layer" />}
+          </button>
+        ))}
+        <span className="spacer" />
+        <button onClick={() => setSelected(new Set(ALL_KEYS))}>Select all</button>
+        <button onClick={() => setSelected(new Set(WASD_KEYS))}>WASD</button>
+        <button disabled={!selected.size} onClick={() => setSelected(new Set())}>
+          Clear selection
+        </button>
+      </div>
+      <KeyboardView
+        profile={state.profile}
+        layer={layer}
+        selected={selected}
+        realtime={state.realtime}
+        screenLines={screenLines}
+        onSelect={onSelect}
+      />
+      <p className="caption">
+        {state.profile
+          ? 'Numbers show where each key actuates on this layer, in millimetres.'
+          : 'Import a profile to see and edit per-key settings.'}
+      </p>
+    </div>
+  );
+
+  const settings = (
+    <>
+      {state.profile ? (
+        <>
+          <div className="tabs" role="tablist" aria-label="Settings">
+            <button role="tab" aria-selected={tab === 'actuation'} onClick={() => setTab('actuation')}>
+              Actuation
+            </button>
+            <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
+              Lighting
+            </button>
+          </div>
+          {tab === 'actuation' ? (
+            <ActuationPanel
+              profile={state.profile}
+              layer={layer}
+              selected={selectedList}
+              syncing={state.phase === 'active'}
+            />
+          ) : (
+            <LightingPanel state={state} layer={layer} />
+          )}
+        </>
+      ) : (
+        <section className="panel">
+          <h2>Settings</h2>
+          <p>Actuation and lighting appear here once a profile is chosen.</p>
+        </section>
+      )}
+    </>
+  );
 
   return (
     <main className={desktop ? 'desktop' : undefined}>
@@ -74,75 +139,35 @@ export function App() {
         </div>
       )}
 
-      <div className="stage">
-        <div className="layers" role="tablist" aria-label="Layer shown">
-          {Array.from({ length: LAYERS }, (_, i) => (
-            <button key={i} role="tab" aria-selected={i === layer} onClick={() => setLayer(i)}>
-              {state.profile?.name(i) ?? `Layer ${i + 1}`}
-              {keyboardLayer === i && <span className="on-keyboard" title="The keyboard is on this layer" />}
-            </button>
-          ))}
-          <span className="spacer" />
-          <button onClick={() => setSelected(new Set(ALL_KEYS))}>Select all</button>
-          <button onClick={() => setSelected(new Set(WASD_KEYS))}>WASD</button>
-          <button disabled={!selected.size} onClick={() => setSelected(new Set())}>
-            Clear selection
-          </button>
+      {desktop ? (
+        <div className="desk">
+          <div className="main-col">
+            {stage}
+            <div className="below">
+              <ProfilePanel state={state} />
+              <Diagnostics state={state} />
+            </div>
+          </div>
+          <aside className="side">
+            {desktopSession && <PairingPanel state={state} session={desktopSession} />}
+            {settings}
+          </aside>
         </div>
-        <KeyboardView
-          profile={state.profile}
-          layer={layer}
-          selected={selected}
-          realtime={state.realtime}
-          screenLines={screenLines}
-          onSelect={onSelect}
-        />
-        <p className="caption">
-          {state.profile
-            ? 'Numbers show where each key actuates on this layer, in millimetres.'
-            : 'Import a profile to see and edit per-key settings.'}
-        </p>
-      </div>
-
-      <div className="columns">
-        <div className="column">
-          {webSession && <ConnectionPanel state={state} session={webSession} />}
-          {desktopSession && <PairingPanel state={state} session={desktopSession} />}
-          <ProfilePanel state={state} />
-        </div>
-        <div className="column">
-          {state.profile ? (
-            <>
-              <div className="tabs" role="tablist" aria-label="Settings">
-                <button role="tab" aria-selected={tab === 'actuation'} onClick={() => setTab('actuation')}>
-                  Actuation
-                </button>
-                <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
-                  Lighting
-                </button>
-              </div>
-              {tab === 'actuation' ? (
-                <ActuationPanel
-                  profile={state.profile}
-                  layer={layer}
-                  selected={selectedList}
-                  syncing={state.phase === 'active'}
-                />
-              ) : (
-                <LightingPanel state={state} layer={layer} />
-              )}
-            </>
-          ) : (
-            <section className="panel">
-              <h2>Settings</h2>
-              <p>Actuation and lighting appear here once a profile is chosen.</p>
-            </section>
-          )}
-        </div>
-        <div className="column">
-          <Diagnostics state={state} />
-        </div>
-      </div>
+      ) : (
+        <>
+          {stage}
+          <div className="columns">
+            <div className="column">
+              {webSession && <ConnectionPanel state={state} session={webSession} />}
+              <ProfilePanel state={state} />
+            </div>
+            <div className="column">{settings}</div>
+            <div className="column">
+              <Diagnostics state={state} />
+            </div>
+          </div>
+        </>
+      )}
     </main>
   );
 }
