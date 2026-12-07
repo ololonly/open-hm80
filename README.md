@@ -13,6 +13,7 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | Part | State |
 | --- | --- |
 | `crates/hm80-core` | Rust library: packets, `.hmc` profiles, host state machine. No I/O. Tested against the reference. |
+| `crates/hm80-serial` | Listen-only serial transport: finds the HM80's port and feeds it to `hm80-core`. Not yet run on hardware. |
 | `src/` | Web Serial prototype (React + TypeScript). Works on a real HM80 with firmware 2.5.9. |
 | Desktop app (Tauri) | Planned: tray, autostart, the Rust core holding the port, the React UI as its window. |
 
@@ -47,6 +48,13 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
+Listen to a connected keyboard (never writes to it; close HM Driver first). `--lines` picks what to do with
+DTR/RTS after opening: `none`, `dtr` or `dtr-rts`. `--seconds N` exits after N seconds.
+
+```powershell
+cargo run -p hm80-serial --example listen -- --lines dtr-rts --seconds 30
+```
+
 ## How the keyboard behaves, and what this app does about it
 
 Two properties of the HM80 protocol explain most of the trouble with the stock software:
@@ -70,6 +78,7 @@ So both implementations are built around not doing either by accident:
 
 ```
 crates/hm80-core   Rust protocol core (no I/O), the future backend of the desktop app
+crates/hm80-serial listen-only serial port transport for hm80-core
 src/protocol       the same protocol in TypeScript, used by the web prototype
 src/serial         Web Serial transport
 src/session        port + host + profile, published as snapshots for React

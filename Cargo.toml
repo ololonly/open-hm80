@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hm80-core"]
+members = ["crates/hm80-core", "crates/hm80-serial"]
 
 [workspace.package]
 version = "0.1.0"
