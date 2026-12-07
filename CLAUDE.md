@@ -67,7 +67,11 @@ Therefore, and not to be weakened for convenience or simpler code:
   "open the window when a decision is needed" follow published snapshots. Single instance uses the official
   plugin; autostart (`--autostart` = no window) uses the `auto-launch` crate directly in `CurrentUser` mode (the
   Tauri plugin writes under HKLM when elevated), both driven from Rust only. Not yet verified on screen.
-- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build.
+- `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
+  only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
+  the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
+  the same PR, or CI will silently skip changes to it.
+- `.github/workflows/commits.yml` — the commit prefix and PR title check; runs on every PR.
 
 ## Process
 
