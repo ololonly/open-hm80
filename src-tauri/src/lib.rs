@@ -1,36 +1,130 @@
 //! Desktop app for the HM80. The core holds the keyboard's port on its own thread, independent of any window,
-//! and publishes what it hears as [`Snapshot`]s. Listen-only for now: nothing in this crate writes to the port.
+//! and publishes what it hears as [`Snapshot`]s.
+//!
+//! It only writes to the keyboard through `hm80_serial::serve`, and only once [`sync::decide`] allows it: the
+//! profile file loaded, and it and the keyboard's firmware are what the user confirmed when pairing. Otherwise it
+//! keeps listening and says why in [`Snapshot::attention`].
 
 mod monitor;
 mod snapshot;
+mod store;
+mod sync;
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::thread;
 
-use tauri::{Manager, State};
+use hm80_core::{Actuation, GLOBALS_SIZE, LIGHTING_SIZE};
+use tauri::{AppHandle, Manager};
 
-pub use snapshot::{LiveKey, Phase, Snapshot};
+pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
+pub use sync::{decide, Attention, Decision};
+
+use monitor::{emit, lock};
+
+/// Run `f` on the core, then publish what it changed.
+fn with_core<T>(app: &AppHandle, f: impl FnOnce(&mut sync::Core) -> T) -> T {
+    let mut core = lock(app);
+    let result = f(&mut core);
+    emit(app, core.republish());
+    result
+}
 
 /// The latest snapshot, for a window that just opened.
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their state by value.
-fn get_state(state: State<'_, Mutex<Snapshot>>) -> Snapshot {
-    state.lock().unwrap_or_else(PoisonError::into_inner).clone()
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
+fn get_state(app: AppHandle) -> Snapshot {
+    lock(&app).snapshot().clone()
 }
 
-/// Start the app: the core thread, then the main window from `tauri.conf.json`.
+/// The profile to show as a `.hmc` file: the pending import if there is one, else the stored profile.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn get_profile(app: AppHandle) -> Option<Vec<u8>> {
+    lock(&app).shown_profile()
+}
+
+/// Keep a `.hmc` file as the pending profile. Nothing is replaced or activated until `confirm_pairing`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn import_profile(app: AppHandle, bytes: Vec<u8>, name: String) -> Result<(), String> {
+    with_core(&app, |core| core.import(&bytes, &name))
+}
+
+/// Drop the pending profile.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn discard_import(app: AppHandle) {
+    with_core(&app, sync::Core::discard_import);
+}
+
+/// Make the pending (or stored) profile the master copy for the keyboard's firmware, which must be `firmware`:
+/// the version the user was shown.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn confirm_pairing(app: AppHandle, firmware: [u8; 3]) -> Result<(), String> {
+    with_core(&app, |core| core.confirm_pairing(firmware))
+}
+
+/// The stored profile as a `.hmc` file.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn export_profile(app: AppHandle) -> Result<Vec<u8>, String> {
+    lock(&app).export()
+}
+
+/// Set actuation and rapid trigger distances (0.01 mm) of `keys` on `layer`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_actuation(
+    app: AppHandle,
+    layer: usize,
+    keys: Vec<usize>,
+    init: u8,
+    press: u16,
+    release: u16,
+) -> Result<(), String> {
+    with_core(&app, |core| core.set_actuation(layer, &keys, Actuation { init, press, release }))
+}
+
+/// Write one layer's lighting struct to the keyboard.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_lighting(app: AppHandle, layer: usize, lighting: [u8; LIGHTING_SIZE]) -> Result<(), String> {
+    with_core(&app, |core| core.set_lighting(layer, lighting))
+}
+
+/// Write the global settings block to the keyboard.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_globals(app: AppHandle, globals: [u8; GLOBALS_SIZE]) -> Result<(), String> {
+    with_core(&app, |core| core.set_globals(globals))
+}
+
+/// Start the app: load the profile, start the core thread, then the main window from `tauri.conf.json`.
 ///
 /// # Panics
 /// If Tauri fails to start.
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            app.manage(Mutex::new(Snapshot::default()));
+            // %APPDATA%\<identifier> on Windows.
+            let dir = app.path().app_data_dir()?;
+            app.manage(Mutex::new(sync::Core::new(store::Store::new(dir))));
             let handle = app.handle().clone();
             thread::Builder::new().name("hm80-core".into()).spawn(move || monitor::run(&handle))?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_state])
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            get_profile,
+            import_profile,
+            discard_import,
+            confirm_pairing,
+            export_profile,
+            set_actuation,
+            set_lighting,
+            set_globals
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");
 }

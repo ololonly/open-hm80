@@ -1,33 +1,45 @@
 use std::ops::ControlFlow;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use hm80_serial::{find_port, listen, open, Error};
+use hm80_serial::{find_port, open, serve, Error};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::snapshot::{Phase, Snapshot};
+use crate::sync::Core;
 
-/// Find the keyboard, listen to it, and reconnect forever, the way `examples/listen.rs` in hm80-serial does.
-/// The keyboard replugs itself in some states, so reconnecting must not need the user.
+/// The shared core, locked.
+pub fn lock(app: &AppHandle) -> MutexGuard<'_, Core> {
+    app.state::<Mutex<Core>>().inner().lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Emit the snapshot if it changed.
+pub fn emit(app: &AppHandle, snapshot: Option<Snapshot>) {
+    if let Some(snapshot) = snapshot {
+        // Fails only if the payload can not be serialized, and a snapshot always can.
+        let _ = app.emit("state", snapshot);
+    }
+}
+
+/// Find the keyboard, serve it, and reconnect forever. The keyboard replugs itself in some states, so
+/// reconnecting must not need the user. Every connection gets a fresh `Host` in listen mode; [`Core::turn`]
+/// decides whether it becomes active.
 pub fn run(app: &AppHandle) {
-    let mut sent = None;
-    let mut publish = |snapshot: Snapshot| {
-        let due = changed(&mut sent, &snapshot);
-        *app.state::<Mutex<Snapshot>>().lock().unwrap_or_else(PoisonError::into_inner) = snapshot.clone();
-        if due {
-            // Fails only if the payload can not be serialized, and a snapshot always can.
-            let _ = app.emit("state", snapshot);
-        }
+    let publish = |snapshot: Snapshot| {
+        let mut core = lock(app);
+        emit(app, core.publish(snapshot));
     };
     loop {
         match find_port().and_then(|name| open(&name).map(|port| (name, port))) {
             Ok((name, port)) => {
-                // `listen` starts a new Host for this connection. It only needs `Read`, so it can not write.
-                let result = listen(port, |host| {
-                    publish(Snapshot::listening(host, &name));
-                    ControlFlow::Continue(())
+                let result = serve(port, |host| {
+                    let mut core = lock(app);
+                    let out = core.turn(host);
+                    emit(app, core.publish(Snapshot::connected(host, &name)));
+                    ControlFlow::Continue(out)
                 });
+                lock(app).disconnected();
                 let error = result.err().map(|e| format!("The keyboard disconnected: {e}"));
                 publish(Snapshot::offline(Phase::Disconnected, error));
             }
@@ -41,32 +53,5 @@ pub fn run(app: &AppHandle) {
             Err(e) => publish(Snapshot::offline(Phase::Disconnected, Some(e.to_string()))),
         }
         thread::sleep(Duration::from_secs(1));
-    }
-}
-
-/// True when `snapshot` differs from the last one sent, and then remembers it. A snapshot only changes when a
-/// packet arrives, so the emit rate is bounded by the keyboard's heartbeat (about 33 Hz); no throttling needed.
-fn changed(sent: &mut Option<Snapshot>, snapshot: &Snapshot) -> bool {
-    let due = sent.as_ref() != Some(snapshot);
-    if due {
-        *sent = Some(snapshot.clone());
-    }
-    due
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn emits_every_change_and_never_a_repeat() {
-        let mut sent = None;
-        let listening = Snapshot { phase: Phase::Listening, heartbeats: 1, ..Snapshot::default() };
-        let later = Snapshot { heartbeats: 2, ..listening.clone() };
-        assert!(changed(&mut sent, &Snapshot::default()), "first");
-        assert!(!changed(&mut sent, &Snapshot::default()), "nothing changed");
-        assert!(changed(&mut sent, &listening), "phase change");
-        assert!(changed(&mut sent, &later), "next heartbeat goes out at once");
-        assert!(!changed(&mut sent, &later), "repeat");
     }
 }
