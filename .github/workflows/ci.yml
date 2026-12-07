@@ -52,8 +52,8 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-  web:
-    name: Web prototype
+  frontend:
+    name: Frontend (React UI)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
