@@ -9,8 +9,8 @@ import { byteToHue, hexToHueSat, hsvToHex, hueToByte } from './format';
 /**
  * Lighting struct of a layer: [0] effect in bits 0-3, light bar effect in bits 4-6, custom overlay in bit 7;
  * [1] hue; [2] saturation; [3] brightness; [4] speed.
- * Global block bytes used here: [2] lights on in bit 7 and auto-off minutes in bits 0-6; [3] indicator light;
- * [7] Win-key lock, one bit per layer.
+ * Global block bytes shown here: [2] lights on in bit 7 and auto-off minutes in bits 0-6; [3] indicator light;
+ * [7] Win-key lock, one bit per layer. Each is changed by its own command, which changes only that setting.
  */
 export function LightingPanel({ state, layer }: { state: SessionState; layer: number }) {
   const id = useId();
@@ -39,11 +39,6 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
     const next = struct.slice();
     edit(next);
     report(session.setLighting(layer, next));
-  };
-  const setGlobal = (edit: (g: Uint8Array) => void) => {
-    const next = globals.slice();
-    edit(next);
-    report(session.setGlobals(next));
   };
   const autoOff = globals[2]! & 0x7f;
 
@@ -98,7 +93,7 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
         <input
           type="checkbox"
           checked={(globals[7]! & (1 << layer)) !== 0}
-          onChange={(e) => setGlobal((g) => (g[7] = (g[7]! & ~(1 << layer)) | (e.target.checked ? 1 << layer : 0)))}
+          onChange={(e) => report(session.setWinLock(layer, e.target.checked))}
         />
         Win key locked on this layer
       </label>
@@ -108,7 +103,7 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
         <input
           type="checkbox"
           checked={(globals[2]! & 0x80) !== 0}
-          onChange={(e) => setGlobal((g) => (g[2] = (g[2]! & 0x7f) | (e.target.checked ? 0x80 : 0)))}
+          onChange={(e) => report(session.setLightsOn(e.target.checked))}
         />
         Lights on
       </label>
@@ -118,12 +113,12 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
           id={`${id}-autooff`}
           max={60}
           value={autoOff}
-          onCommit={(v) => setGlobal((g) => (g[2] = (g[2]! & 0x80) | v))}
+          onCommit={(v) => report(session.setAutoOff(v))}
         />
         <output htmlFor={`${id}-autooff`}>{autoOff === 0 ? 'Never' : `${autoOff} min`}</output>
       </div>
       <label className="check">
-        <input type="checkbox" checked={globals[3] !== 0} onChange={(e) => setGlobal((g) => (g[3] = e.target.checked ? 1 : 0))} />
+        <input type="checkbox" checked={globals[3] !== 0} onChange={(e) => report(session.setIndicator(e.target.checked))} />
         Indicator light on
       </label>
       {problem && <p className="note warn">{problem}</p>}

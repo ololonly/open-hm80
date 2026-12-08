@@ -275,9 +275,24 @@ export class Session {
     await call('set_lighting', { layer, lighting: Array.from(struct) });
   }
 
-  /** Write the global settings block to the keyboard and keep the profile in step. */
-  async setGlobals(block: Uint8Array): Promise<void> {
-    await call('set_globals', { globals: Array.from(block) });
+  /** Turn all lights on or off. Only this setting changes on the keyboard. @throws Error if refused. */
+  async setLightsOn(on: boolean): Promise<void> {
+    await call('set_lights_on', { on });
+  }
+
+  /** Turn the lights off after `minutes` idle minutes, 0 for never. @throws Error if refused. */
+  async setAutoOff(minutes: number): Promise<void> {
+    await call('set_auto_off', { minutes });
+  }
+
+  /** Turn the indicator light on or off. @throws Error if refused. */
+  async setIndicator(on: boolean): Promise<void> {
+    await call('set_indicator', { on });
+  }
+
+  /** Lock or unlock the Win key on a layer. @throws Error if refused. */
+  async setWinLock(layer: number, locked: boolean): Promise<void> {
+    await call('set_win_lock', { layer, locked });
   }
 
   private publish(core: CoreSnapshot): void {

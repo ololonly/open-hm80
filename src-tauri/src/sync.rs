@@ -5,9 +5,9 @@
 //! turn (at most 200 ms later, the port's read timeout) hands the result to the host.
 
 use hm80_core::{
-    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field, FirmwareVersion, Host, Identity,
-    KeyBinding, KeyMode, Mode, Profile, ProfileError, COUNT_RANGE, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NKEYS,
-    TIME_RANGE,
+    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field, FirmwareVersion, GlobalEdit,
+    GlobalsProblem, Host, Identity, KeyBinding, KeyMode, Mode, Profile, ProfileError, AUTO_OFF_MAX, COUNT_RANGE,
+    LAYERS, LIGHTING_SIZE, NKEYS, TIME_RANGE,
 };
 use hm80_serial::Outgoing;
 use serde::Serialize;
@@ -112,7 +112,8 @@ pub struct Core {
     /// The last failure to save what the keyboard reported.
     problem: Option<String>,
     lighting: [Option<[u8; LIGHTING_SIZE]>; LAYERS],
-    globals: Option<[u8; GLOBALS_SIZE]>,
+    /// Global settings to change, applied in order to the block the keyboard last reported.
+    globals: Vec<GlobalEdit>,
     snapshot: Snapshot,
     sent: Option<Snapshot>,
 }
@@ -164,6 +165,20 @@ fn binding_failed(e: &ProfileError) -> String {
     }
 }
 
+/// A refused global setting in words for the user.
+fn globals_failed(e: &ProfileError) -> String {
+    let ProfileError::Globals(problem) = e else { return e.to_string() };
+    match problem {
+        GlobalsProblem::NoSuchLayer(layer) => format!("Layer {} has no such setting.", layer + 1),
+        GlobalsProblem::NoSuchPair(pair) => format!("There is no SOCD pair {}.", pair + 1),
+        GlobalsProblem::AutoOffTooLong(minutes) => format!("{minutes} min is longer than {AUTO_OFF_MAX} min."),
+        GlobalsProblem::NoSuchKey(key) => format!("There is no key {key}."),
+        GlobalsProblem::SameKey => "Select two different keys.".into(),
+        GlobalsProblem::TravelDiffers => "Both keys of a pair must have the same switch travel.".into(),
+        GlobalsProblem::InOtherPair(_) => "One of these keys is already in the other pair of this layer.".into(),
+    }
+}
+
 /// The project's Fn guard: an edit may not take the last Fn key off a layer among 0-4 that had one, or the Fn layer
 /// (with its layer and lighting keys) could no longer be reached from it. Layers already without Fn are not checked.
 fn keeps_fn(before: &Profile, after: &Profile) -> Result<(), String> {
@@ -191,7 +206,7 @@ impl Core {
             attention: None,
             problem: None,
             lighting: [None; LAYERS],
-            globals: None,
+            globals: Vec::new(),
             snapshot: Snapshot::default(),
             sent: None,
         }
@@ -224,15 +239,20 @@ impl Core {
                     out.lighting = true;
                 }
             }
-            if let Some(globals) = self.globals.take() {
+            // On the keyboard's own latest block, so the layer and screen page it changed itself stay as they are.
+            if let Some(mut globals) = host.globals().copied().filter(|_| !self.globals.is_empty()) {
+                for edit in self.globals.drain(..) {
+                    edit.apply(&mut globals);
+                }
                 host.set_globals(globals);
                 out.globals = true;
             }
+            self.globals.clear();
             // After the queue, so a change made here is not undone by the keyboard's older report.
             self.problem = self.adopt(host).err();
         } else {
             self.lighting = [None; LAYERS];
-            self.globals = None;
+            self.globals.clear();
         }
         self.link = Some(Link {
             firmware: host.identity().map(|id| id.firmware),
@@ -248,7 +268,7 @@ impl Core {
         self.link = None;
         self.attention = None;
         self.lighting = [None; LAYERS];
-        self.globals = None;
+        self.globals.clear();
     }
 
     /// The keyboard is the authority for lighting and global settings (it changes them with Fn shortcuts), so
@@ -488,24 +508,23 @@ impl Core {
         Ok(())
     }
 
-    /// Write the global settings block to the keyboard and keep the profile in step.
+    /// Change one global setting on the keyboard and keep the profile in step. Only that setting's bits are
+    /// written: the next turn applies the edit to the block the keyboard reported last, not to a copy kept here.
     ///
     /// # Errors
-    /// If not syncing or the keyboard has not reported its settings yet.
-    pub fn set_globals(&mut self, globals: [u8; GLOBALS_SIZE]) -> Result<(), String> {
+    /// If not syncing, the keyboard has not reported its settings yet, or the edit breaks a rule.
+    pub fn set_global(&mut self, edit: GlobalEdit) -> Result<(), String> {
         self.require_live()?;
-        self.edit(|draft| {
-            draft.set_globals(globals);
-            Ok(())
-        })?;
-        self.globals = Some(globals);
+        self.edit(|draft| draft.edit_globals(edit).map_err(|e| globals_failed(&e)))?;
+        // Queued even if the profile already had it: the keyboard's block is what counts.
+        self.globals.push(edit);
         Ok(())
     }
 
     fn require_live(&self) -> Result<(), String> {
         match self.link {
             Some(Link { active: true, ready: true, .. }) => Ok(()),
-            _ => Err("Lighting can only be changed while the keyboard syncs and has reported it.".into()),
+            _ => Err("This setting can only be changed while the keyboard syncs and has reported its settings.".into()),
         }
     }
 
@@ -555,7 +574,7 @@ mod tests {
     use super::*;
     use crate::snapshot::Phase;
     use crate::store::tests::{profile, temp_dir};
-    use hm80_core::{cmd, pkt, HaltReason, Packet, BROKEN_FIRMWARE, MIN_STABLE_HEARTBEATS, MODEL};
+    use hm80_core::{cmd, pkt, HaltReason, Packet, BROKEN_FIRMWARE, GLOBALS_SIZE, MIN_STABLE_HEARTBEATS, MODEL};
 
     const FW: FirmwareVersion = FirmwareVersion([2, 5, 9]);
 
@@ -1013,8 +1032,9 @@ mod tests {
         core.set_lighting(2, [0x93, 10, 200, 128, 60]).expect("live");
         let mut globals = profile(100).globals();
         globals[3] ^= 1;
-        core.set_globals(globals).expect("live");
+        core.set_global(GlobalEdit::Indicator(globals[3] != 0)).expect("live");
         assert!(core.set_lighting(6, [0; LIGHTING_SIZE]).is_err());
+        assert!(core.set_global(GlobalEdit::AutoOff(61)).unwrap_err().contains("60 min"));
 
         let out = core.turn(&mut host);
         assert_eq!(out, Outgoing { lighting: true, globals: true });
@@ -1024,6 +1044,66 @@ mod tests {
         let Loaded::Ok(stored) = stored else { panic!("stored") };
         assert_eq!((stored.lighting(2), stored.globals()), (Ok([0x93, 10, 200, 128, 60]), globals));
         assert_eq!(core.turn(&mut host), Outgoing::default(), "sent once");
+    }
+
+    /// The keyboard reports a global block with `layer` and screen `page`.
+    fn keyboard_switches(host: &mut Host, layer: u8, page: u8) -> [u8; GLOBALS_SIZE] {
+        let mut globals = *host.globals().expect("reported");
+        (globals[0], globals[8]) = (layer, page);
+        let mut body = vec![cmd::GLOBALS];
+        body.extend(globals);
+        host.handle(&pkt(&body));
+        globals
+    }
+
+    #[test]
+    fn global_edits_change_only_their_bits_of_the_keyboards_block() {
+        let (mut core, mut host, _) = active_core("global-patch");
+        let edits = [
+            (GlobalEdit::LightsOn(false), vec![(2, 0x05)]),
+            (GlobalEdit::AutoOff(30), vec![(2, 0x1e)]),
+            (GlobalEdit::Indicator(false), vec![(3, 0)]),
+            (GlobalEdit::WinLock { layer: 2, locked: true }, vec![(7, 0x24)]),
+        ];
+        for (edit, expected) in edits {
+            let before = *host.globals().expect("reported");
+            core.set_global(edit).expect("live");
+            assert!(core.turn(&mut host).globals, "{edit:?} is written");
+            let after = *host.globals().expect("still there");
+            let changed: Vec<_> = (0..GLOBALS_SIZE).filter(|&i| after[i] != before[i]).map(|i| (i, after[i])).collect();
+            assert_eq!(changed, expected, "{edit:?}");
+            assert_eq!(core.shown_profile().map(Profile::globals), Some(after), "the profile follows");
+        }
+    }
+
+    #[test]
+    fn global_edits_keep_the_layer_and_page_the_keyboard_switched_to() {
+        let (mut core, mut host, dir) = active_core("global-stale");
+        // The keyboard switches between the last turn and the command: the stored profile still has layer 0.
+        core.set_global(GlobalEdit::LightsOn(false)).expect("live");
+        let mut expected = keyboard_switches(&mut host, 3, 4);
+        core.set_global(GlobalEdit::WinLock { layer: 0, locked: true }).expect("live");
+        core.turn(&mut host);
+        (expected[2], expected[7]) = (expected[2] & 0x7f, expected[7] | 1);
+        assert_eq!(host.globals(), Some(&expected), "layer 3 and page 4 survive");
+        let Loaded::Ok(stored) = Store::new(dir).load_profile() else { panic!("stored") };
+        assert_eq!(stored.globals(), expected);
+    }
+
+    #[test]
+    fn global_edits_wait_for_the_keyboards_report() {
+        let (mut core, _) = core("global-not-live");
+        let mut host = Host::new();
+        for _ in 0..MIN_STABLE_HEARTBEATS {
+            host.handle(&heartbeat(FW));
+        }
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        core.turn(&mut host);
+        core.confirm_pairing(FW.0).expect("confirmed");
+        core.turn(&mut host);
+        assert_eq!(host.mode(), Mode::Active);
+        assert!(core.set_global(GlobalEdit::LightsOn(false)).unwrap_err().contains("reported"), "nothing reported yet");
+        assert_eq!(core.turn(&mut host), Outgoing::default(), "nothing is built from the stored profile");
     }
 
     #[test]
