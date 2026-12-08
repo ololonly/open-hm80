@@ -11,6 +11,7 @@ import { KEYS, WASD_KEYS } from './layout';
 import { LightingPanel } from './LightingPanel';
 import { PairingPanel } from './PairingPanel';
 import { ProfilePanel } from './ProfilePanel';
+import { ScreenPanel } from './ScreenPanel';
 import { SocdPanel } from './SocdPanel';
 
 const PHASE_TEXT = {
@@ -25,13 +26,21 @@ export function App() {
   const state = useSession();
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd' | 'calibration'>('actuation');
+  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd' | 'calibration' | 'screen'>(
+    'actuation',
+  );
 
-  // While the keyboard calibrates, the window stays on the Calibration tab (other tabs are disabled).
+  // While the keyboard calibrates or takes a screen image, the window stays on that tab (other tabs are disabled).
   const calibrating = state.calibrating;
+  const uploading = state.screenUpload?.state === 'waiting' || state.screenUpload?.state === 'sending';
+  const locked = calibrating || uploading;
+  const lockReason = calibrating ? 'Stop calibration first' : 'Wait for the screen upload to finish, or cancel it';
   useEffect(() => {
     if (calibrating) setTab('calibration');
   }, [calibrating]);
+  useEffect(() => {
+    if (uploading) setTab('screen');
+  }, [uploading]);
 
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
   const keyboardLayer = state.activeLayer;
@@ -43,7 +52,7 @@ export function App() {
   // the keyboard's layer, so its tab only shows. When the keyboard reports the switch, the effect above is a no-op.
   const chooseLayer = (i: number) => {
     setLayer(i);
-    if (state.liveSettings && !calibrating && i < LAYERS - 1 && i !== keyboardLayer) {
+    if (state.liveSettings && !locked && i < LAYERS - 1 && i !== keyboardLayer) {
       // A refusal leaves the keyboard where it is; the dot keeps marking its layer.
       session.setActiveLayer(i).catch(() => {});
     }
@@ -78,7 +87,7 @@ export function App() {
             key={i}
             role="tab"
             aria-selected={i === layer}
-            title={state.liveSettings && !calibrating && i < LAYERS - 1 ? 'Show this layer and switch the keyboard to it' : 'Show this layer'}
+            title={state.liveSettings && !locked && i < LAYERS - 1 ? 'Show this layer and switch the keyboard to it' : 'Show this layer'}
             onClick={() => chooseLayer(i)}
           >
             {state.profile?.names[i] ?? `Layer ${i + 1}`}
@@ -128,15 +137,30 @@ export function App() {
                 key={id}
                 role="tab"
                 aria-selected={tab === id}
-                disabled={calibrating}
-                title={calibrating ? 'Stop calibration first' : undefined}
+                disabled={locked}
+                title={locked ? lockReason : undefined}
                 onClick={() => setTab(id)}
               >
                 {label}
               </button>
             ))}
-            <button role="tab" aria-selected={tab === 'calibration'} onClick={() => setTab('calibration')}>
+            <button
+              role="tab"
+              aria-selected={tab === 'calibration'}
+              disabled={uploading}
+              title={uploading ? lockReason : undefined}
+              onClick={() => setTab('calibration')}
+            >
               Calibration
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === 'screen'}
+              disabled={calibrating}
+              title={calibrating ? lockReason : undefined}
+              onClick={() => setTab('screen')}
+            >
+              Screen
             </button>
           </div>
           {tab === 'actuation' ? (
@@ -152,6 +176,8 @@ export function App() {
             <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} />
           ) : tab === 'calibration' ? (
             <CalibrationPanel state={state} selected={selectedList} />
+          ) : tab === 'screen' ? (
+            <ScreenPanel state={state} />
           ) : (
             <SocdPanel state={state} layer={layer} selected={selectedList} />
           )}

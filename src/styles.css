@@ -610,3 +610,24 @@ main.desktop {
 .desktop details.how {
   margin: 0 0 6px;
 }
+
+/* The keyboard's screen at its aspect ratio, with the image where it fits. */
+.screen-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 240 / 135;
+  margin-top: 10px;
+  border-radius: 6px;
+  background: #000;
+}
+
+.screen-preview canvas {
+  image-rendering: pixelated;
+}
+
+progress {
+  width: 100%;
+  margin-top: 10px;
+}

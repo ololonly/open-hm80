@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actuationProblem, calibrationKind, doesNothing, isRemapped, modeProblem } from '../src/ui/format';
+import { actuationProblem, calibrationKind, doesNothing, fitScreen, isRemapped, modeProblem } from '../src/ui/format';
 
 describe('actuationProblem', () => {
   it('applies the reference limits', () => {
@@ -53,5 +53,17 @@ describe('calibrationKind', () => {
     expect(calibrationKind(entry(2, true), true)).toBe('measured');
     expect(calibrationKind(entry(1, true), true)).toBe('failed');
     expect(calibrationKind(entry(0, true), true)).toBe('failed');
+  });
+});
+
+describe('fitScreen', () => {
+  it('keeps images that fit and scales larger ones down like QSize::scaled', () => {
+    expect(fitScreen(16, 16, 240, 135)).toEqual([16, 16]);
+    expect(fitScreen(240, 135, 240, 135)).toEqual([240, 135]);
+    expect(fitScreen(480, 270, 240, 135)).toEqual([240, 135]);
+    expect(fitScreen(1000, 1000, 240, 135)).toEqual([135, 135]);
+    expect(fitScreen(1920, 1000, 240, 135)).toEqual([240, 125]);
+    expect(fitScreen(100, 200, 240, 135)).toEqual([67, 135]);
+    expect(fitScreen(100000, 1, 240, 135)).toEqual([240, 1]);
   });
 });
