@@ -1,7 +1,7 @@
 {
   "name": "open-hm80",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Desktop app (Tauri) for the SikaKeyb / HEMU Castle HM80 keyboard",
   "license": "MIT",
   "type": "module",
