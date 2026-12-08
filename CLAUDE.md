@@ -6,8 +6,8 @@ system and fully replaces the stock driver.
 
 Read `README.md`, `crates/hm80-core/src/lib.rs` and `crates/hm80-core/src/host.rs` first: they describe the
 protocol and the safety model. The protocol was reverse engineered in
-[HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (key
-modes, SOCD, screen, calibration).
+[HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (screen,
+calibration, custom per-key lighting).
 
 ## Working with the user
 
@@ -70,7 +70,11 @@ Therefore, and not to be weakened for convenience or simpler code:
   Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
   refuses any edit that takes the last Fn key off a layer among 0-4 that had one; hardware-verified. Key modes
   (`set_key_mode` / `get_modes`, table in `hm80-core` `MODES`) go through the same path: keys bound to a layer or Fn
-  function only take Press, and Press removes a mode without a trace; not yet verified on hardware.
+  function only take Press, and Press removes a mode without a trace; hardware-verified. Global settings change one
+  at a time (`GlobalEdit` in `hm80-core`, `Core::set_global`): each command queues an edit that the next turn applies
+  to the block the keyboard reported last, so its own layer and screen page changes survive; refused until settings
+  are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD tab) and switching the keyboard's layer from a
+  layer tab (`set_active_layer`) use it; not yet verified on hardware.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
