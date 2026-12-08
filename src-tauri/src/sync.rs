@@ -492,6 +492,10 @@ impl Core {
         if self.pending.is_some() {
             return Err("Confirm or discard the imported profile first.".into());
         }
+        // What the keyboard does with other writes while it measures keys is unknown.
+        if self.calibrating {
+            return Err("Stop calibration first.".into());
+        }
         let Loaded::Ok(current) = &self.profile else { return Err("There is no stored profile.".into()) };
         let mut draft = current.clone();
         change(&mut draft)?;
@@ -1327,6 +1331,8 @@ mod tests {
         core.start_calibration().expect("live");
         core.start_calibration().expect("already calibrating: nothing more is queued");
         assert!(core.publish(Snapshot::default()).expect("first").calibrating);
+        assert!(core.set_global(GlobalEdit::LightsOn(false)).unwrap_err().contains("Stop calibration"));
+        assert!(core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).is_err());
         assert!(core.calibration_unsent());
         assert_eq!(core.turn(&mut host).calibration, Some(CalibrationCommand::Start));
         assert!(core.calibration_unsent(), "handed over, written before the next turn");
