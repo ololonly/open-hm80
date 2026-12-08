@@ -84,9 +84,14 @@ Therefore, and not to be weakened for convenience or simpler code:
   Quit send the stop first (Quit waits at most 1 s for it to be written); a disconnect or a halt ends the run (the
   keyboard discards an unsaved run when unplugged); updates are refused while calibrating. Keys reported in the
   single-key form (`0xFE`) during a run are marked `measured`. Hardware-verified: calibration runs without the hello flag.
-  Screen images (Screen tab, still PNG/JPG/BMP only; GIFs are refused): the window decodes the file and scales it to
-  fit 240×135 on a canvas, and sends RGBA pixels with `start_screen_upload`; `hm80-core` `screen.rs` builds the file
-  (`ScreenFile::still`: RGB565 LE, alpha byte for PNG only, `user.<ext>`, announced size as `gui.py:137-138`) and runs
+  Screen images (Screen tab, PNG/JPG/BMP stills and animated GIFs): the window decodes the file (GIF frames with
+  WebCodecs `ImageDecoder`, which yields whole composited frames in Chromium) and scales it to fit 240×135 on a canvas,
+  and sends the RGBA pixels of all frames as the raw IPC body of `start_screen_upload` (`tauri::ipc::Request`,
+  `InvokeBody::Raw`; size, frames, delay, alpha and extension as headers), never as a JSON array; `hm80-core`
+  `screen.rs` builds the file (`ScreenFile::still`: RGB565 LE, alpha byte for PNG only, `user.<ext>`;
+  `ScreenFile::animated`: up to 120 frames of one size, one delay in ms, no alpha, `user.gif`; announced size as
+  `gui.py:137-138`, which for a GIF counts 3 bytes a pixel and so exceeds the file; chunk requests are bounded by the
+  real file length; a GIF over 120 frames is refused, like the reference) and runs
   the upload inside the active `Host` session (`Host::screen_packet`, `Host::screen_upload`), so deactivating or
   halting drops it. New host packets: `1D 02 <u32 announce>` start, `1D 03 <20-byte name> <u32 length>` file header
   (reply to `1D 01`/`1D 05`), `1D 04 <u32 offset> <u8 n> <n bytes>` chunk (reply to `1D 03 <offset> <n>`, n clamped
@@ -97,7 +102,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   the window and tray Quit send the cancel first, like the calibration stop; a disconnect or halt marks it interrupted.
   Progress in the snapshot (`screenUpload`) is throttled to about 10 updates a second and carries the seconds since the
   keyboard last asked for data; nothing times out by itself. Hardware-verified with BMP and PNG stills and a cancel
-  midway; an unplug during an upload has not been tried.
+  midway; an unplug during an upload has not been tried. Animated GIFs are not yet verified on hardware.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
