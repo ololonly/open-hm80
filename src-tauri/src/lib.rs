@@ -224,15 +224,42 @@ fn stop_calibration(app: AppHandle) -> Result<(), String> {
     with_core(&app, sync::Core::stop_calibration)
 }
 
-/// Stop a calibration run so the keyboard is not left measuring, then wait up to `wait` for the core thread to
-/// write the stop. The wait is bounded: a stalled port must not hang the caller. Returns whether it was written (or
-/// nothing had to be).
-fn stop_calibration_within(app: &AppHandle, wait: Duration) -> bool {
+/// Upload a still image to the keyboard's screen: `rgba` holds `width × height` pixels, already scaled to fit;
+/// `ext` is the file's extension (png, jpg or bmp), and `alpha` must be set for PNG only.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn start_screen_upload(
+    app: AppHandle,
+    width: u16,
+    height: u16,
+    rgba: Vec<u8>,
+    alpha: bool,
+    ext: String,
+) -> Result<(), String> {
+    with_core(&app, |core| core.start_screen_upload(width, height, &rgba, alpha, &ext))
+}
+
+/// Cancel the running screen upload (`1D 06`).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn cancel_screen_upload(app: AppHandle) {
+    with_core(&app, sync::Core::cancel_screen_upload);
+}
+
+/// Stop a calibration run so the keyboard is not left measuring, and cancel a screen upload so it is not left
+/// waiting for chunks, then wait up to `wait` for the core thread to write that. The wait is bounded: a stalled port
+/// must not hang the caller. Returns whether it was written (or nothing had to be).
+fn stop_runs_within(app: &AppHandle, wait: Duration) -> bool {
     // Refused only when not syncing, and then the core already ended the run.
     let _ = with_core(app, sync::Core::stop_calibration);
+    with_core(app, sync::Core::cancel_screen_upload);
     let deadline = Instant::now() + wait;
     loop {
-        if !lock(app).calibration_unsent() {
+        let unsent = {
+            let core = lock(app);
+            core.calibration_unsent() || core.screen_unsent()
+        };
+        if !unsent {
             return true;
         }
         if Instant::now() >= deadline {
@@ -257,11 +284,11 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // Like the reference, closing the window ends a calibration run and keeps what was measured. The core
-        // thread writes the stop on its next turn; the app keeps running, so nothing waits here.
+        // Like the reference, closing the window ends a calibration run and keeps what was measured; it also cancels a
+        // screen upload. The core thread writes them on its next turn; the app keeps running, so nothing waits here.
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Destroyed) {
-                stop_calibration_within(window.app_handle(), Duration::ZERO);
+                stop_runs_within(window.app_handle(), Duration::ZERO);
             }
         })
         .setup(|app| {
@@ -300,7 +327,9 @@ pub fn run() {
             set_socd_pair,
             clear_socd_pair,
             start_calibration,
-            stop_calibration
+            stop_calibration,
+            start_screen_upload,
+            cancel_screen_upload
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Tauri application");

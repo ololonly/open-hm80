@@ -119,6 +119,12 @@ fn install(app: &AppHandle, update: &Update) {
         message(app, MessageDialogKind::Warning, text);
         return;
     }
+    if lock(app).screen_running() {
+        let text =
+            "Wait for the screen upload to finish (or cancel it), then choose Check for updates in the tray menu.";
+        message(app, MessageDialogKind::Warning, text);
+        return;
+    }
     // Returns only on failure: the plugin verifies the signature, starts the installer and exits the process.
     if let Err(e) = block_on(update.download_and_install(|_, _| {}, || {})) {
         message(app, MessageDialogKind::Error, format!("The update failed: {e}"));
