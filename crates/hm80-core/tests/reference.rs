@@ -4,7 +4,7 @@
 use hm80_core::{
     cmd, pkt, Action, ActionGroup, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field,
     FirmwareVersion, HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError,
-    Realtime, CATALOG, LAYERS, MIN_STABLE_HEARTBEATS, NKEYS, PROFILE_SIZE,
+    Realtime, CATALOG, COUNT_RANGE, LAYERS, MIN_STABLE_HEARTBEATS, MODES, NKEYS, PROFILE_SIZE, TIME_RANGE,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -515,6 +515,19 @@ fn key_modes_match_the_reference() {
         assert_eq!(KeyBinding { jitter: true, ..ok }.check(), expected, "mode {m}");
     }
     assert!(!parsed.contains(&7), "the reference rejects mode 7 in a layer file");
+    assert_eq!((COUNT_RANGE, TIME_RANGE), (count_min..=count_max, time_min..=time_max));
+    let label = |v: &Value| v.as_str().map(str::to_owned);
+    for spec in MODES {
+        let m = &modes[u8::from(spec.mode).to_string()];
+        let own = [Some(spec.action), spec.action2, spec.count, spec.time].map(|l| l.map(str::to_owned));
+        assert_eq!(own, [&m[0], &m[1], &m[2], &m[3]].map(label), "{}", spec.name);
+        assert_eq!(spec.jitter, m[4] == true, "{}", spec.name);
+        assert_eq!(spec.mode.spec(), Some(&spec));
+    }
+    assert_eq!(MODES.len(), modes.as_object().unwrap().len(), "every settable mode is listed");
+    assert_eq!((KeyMode::Cover.tag(), KeyMode::Unknown(9).tag(), KeyMode::Press.tag()), ("SOCD", "?", ""));
+    assert_eq!(KeyMode::Unknown(9).name(), "Unknown mode 9");
+    assert_eq!(KeyMode::RapidFire.name(), "Rapid fire");
 }
 
 #[test]

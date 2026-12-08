@@ -169,19 +169,69 @@ impl From<KeyMode> for u8 {
     }
 }
 
+/// A mode that can be set, as the reference presents it (`KEY_MODES` and `MODE_TAGS`, `gui.py:56-70`): what the
+/// form calls the action, and the second action, count and time where the mode uses them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeSpec {
+    /// The mode.
+    pub mode: KeyMode,
+    /// Its name.
+    pub name: &'static str,
+    /// What the drawn keyboard tags a key with this mode with; empty for Press.
+    pub tag: &'static str,
+    /// What the form calls the action.
+    pub action: &'static str,
+    /// What the form calls the second action, if the mode has one.
+    pub action2: Option<&'static str>,
+    /// What the form calls `count` (1-1000), if the mode uses it.
+    pub count: Option<&'static str>,
+    /// What the form calls `time` (5-5000 ms), if the mode uses it.
+    pub time: Option<&'static str>,
+    /// Whether the time may carry the jitter bit; the app sets it for exactly these modes.
+    pub jitter: bool,
+}
+
+/// Every mode [`KeyBinding::check`] accepts, in the reference's order.
+#[rustfmt::skip]
+pub const MODES: [ModeSpec; 6] = [
+    ModeSpec { mode: KeyMode::Press, name: "Press", tag: "", action: "Key", action2: None, count: None, time: None, jitter: false },
+    ModeSpec { mode: KeyMode::PressRelease, name: "Press/Release", tag: "P/R", action: "Key", action2: Some("On release"), count: None, time: Some("Held for"), jitter: true },
+    ModeSpec { mode: KeyMode::ShortLong, name: "Short/Long", tag: "S/L", action: "Tap", action2: Some("Hold"), count: None, time: Some("Hold after"), jitter: false },
+    ModeSpec { mode: KeyMode::NRapidFire, name: "N Rapid fire", tag: "NRF", action: "Key", action2: None, count: Some("Taps"), time: Some("Every"), jitter: true },
+    ModeSpec { mode: KeyMode::RapidFire, name: "Rapid fire", tag: "RF", action: "Key", action2: None, count: None, time: Some("Every"), jitter: true },
+    ModeSpec { mode: KeyMode::LightHeavy, name: "Light/Heavy", tag: "L/H", action: "Light", action2: Some("Heavy"), count: Some("Judge speed"), time: None, jitter: false },
+];
+
+/// `count` of a mode that uses it (`gui.py:447`).
+pub const COUNT_RANGE: std::ops::RangeInclusive<u16> = 1..=1000;
+/// `time` in ms of a mode that uses it (`gui.py:448`).
+pub const TIME_RANGE: std::ops::RangeInclusive<u16> = 5..=5000;
+
 impl KeyMode {
-    /// What the mode uses besides the action, `(second action, count, time, jitter)`, from the reference's
-    /// `KEY_MODES` (`gui.py:56-69`); `None` for modes that cannot be set.
-    const fn uses(self) -> Option<(bool, bool, bool, bool)> {
-        Some(match self {
-            Self::Press => (false, false, false, false),
-            Self::PressRelease => (true, false, true, true),
-            Self::ShortLong => (true, false, true, false),
-            Self::NRapidFire => (false, true, true, true),
-            Self::RapidFire => (false, false, true, true),
-            Self::LightHeavy => (true, true, false, false),
-            Self::Cover | Self::Unknown(_) => return None,
-        })
+    /// How the mode is set; `None` for modes that cannot be set.
+    #[must_use]
+    pub fn spec(self) -> Option<&'static ModeSpec> {
+        MODES.iter().find(|spec| spec.mode == self)
+    }
+
+    /// The mode's name, also for modes that can only be shown.
+    #[must_use]
+    pub fn name(self) -> String {
+        match (self, self.spec()) {
+            (_, Some(spec)) => spec.name.into(),
+            (Self::Unknown(mode), None) => format!("Unknown mode {mode}"),
+            _ => "Cover (the official app's old per-key SOCD)".into(),
+        }
+    }
+
+    /// A short tag for the drawn keyboard, empty for Press (`gui.py:70`).
+    #[must_use]
+    pub fn tag(self) -> &'static str {
+        match (self, self.spec()) {
+            (_, Some(spec)) => spec.tag,
+            (Self::Cover, None) => "SOCD",
+            _ => "?",
+        }
     }
 }
 
@@ -236,7 +286,9 @@ impl KeyBinding {
     /// # Errors
     /// The first rule the binding breaks.
     pub fn check(self) -> Result<(), BindingProblem> {
-        let (second, count, time, jitter) = self.mode.uses().ok_or(BindingProblem::ModeNotSettable(self.mode))?;
+        let spec = self.mode.spec().ok_or(BindingProblem::ModeNotSettable(self.mode))?;
+        let (second, count, time, jitter) =
+            (spec.action2.is_some(), spec.count.is_some(), spec.time.is_some(), spec.jitter);
         if let Some(unknown) = [self.action, self.action2].into_iter().find(|action| !action.is_known()) {
             return Err(BindingProblem::UnknownAction(unknown));
         }
@@ -250,10 +302,10 @@ impl KeyBinding {
         if !second && self.action2 != Action::NONE {
             return Err(BindingProblem::UnusedSecondAction(self.action2));
         }
-        if count && !(1..=1000).contains(&self.count) {
+        if count && !COUNT_RANGE.contains(&self.count) {
             return Err(BindingProblem::CountOutOfRange(self.count));
         }
-        if self.time >= JITTER || time && !(5..=5000).contains(&self.time) {
+        if self.time >= JITTER || time && !TIME_RANGE.contains(&self.time) {
             return Err(BindingProblem::TimeOutOfRange(self.time));
         }
         if self.jitter && !jitter {
