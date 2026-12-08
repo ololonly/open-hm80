@@ -108,3 +108,34 @@ export function fitScreen(width: number, height: number, screenW: number, screen
     ? [Math.max(1, byHeight), screenH]
     : [screenW, Math.max(1, Math.floor((screenW * height) / width))];
 }
+
+const pad256 = (n: number): number => Math.ceil(n / 256) * 256;
+
+/**
+ * The file the keyboard stores and the size announced before it, the way the reference computes them
+ * (`protocol.py:287-292`, `gui.py:137-138`): 41 header bytes, then 2 bytes a pixel (3 with PNG alpha), padded to
+ * 256; the announce counts 3 bytes a pixel for GIF and PNG, so for a GIF it is more than the file.
+ */
+export function screenSizes(width: number, height: number, frames: number, ext: string): { file: number; announced: number } {
+  const pixels = width * height * frames;
+  const announcedPerPixel = ext === 'gif' || ext === 'png' ? 3 : 2;
+  return {
+    file: pad256(41 + pixels * (ext === 'png' ? 3 : 2)),
+    announced: pad256(41 + pixels * announcedPerPixel),
+  };
+}
+
+/**
+ * The reference's own upload estimate in seconds (`gui.py:1479-1481`): the keyboard erases about 0.9 MB of the
+ * announced size a second (plus 1 s), then pulls about 15 KB a second. An estimate, not a measurement.
+ */
+export const uploadEstimate = (sizes: { file: number; announced: number }): { erase: number; transfer: number } => ({
+  erase: 1 + sizes.announced / 900_000,
+  transfer: sizes.file / 15_000,
+});
+
+/** Seconds as "45 s" or "3 min 20 s". */
+export function formatDuration(secs: number): string {
+  const s = Math.max(0, Math.round(secs));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+}

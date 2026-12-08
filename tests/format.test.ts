@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { actuationProblem, calibrationKind, doesNothing, fitScreen, isRemapped, modeProblem } from '../src/ui/format';
+import {
+  actuationProblem,
+  calibrationKind,
+  doesNothing,
+  fitScreen,
+  formatDuration,
+  isRemapped,
+  modeProblem,
+  screenSizes,
+  uploadEstimate,
+} from '../src/ui/format';
 
 describe('actuationProblem', () => {
   it('applies the reference limits', () => {
@@ -65,5 +75,25 @@ describe('fitScreen', () => {
     expect(fitScreen(1920, 1000, 240, 135)).toEqual([240, 125]);
     expect(fitScreen(100, 200, 240, 135)).toEqual([67, 135]);
     expect(fitScreen(100000, 1, 240, 135)).toEqual([240, 1]);
+  });
+});
+
+describe('screenSizes', () => {
+  it('pads like the reference and announces a GIF at 3 bytes a pixel', () => {
+    expect(screenSizes(2, 2, 1, 'bmp')).toEqual({ file: 256, announced: 256 });
+    expect(screenSizes(10, 10, 3, 'gif')).toEqual({ file: 768, announced: 1024 });
+    expect(screenSizes(240, 135, 1, 'png')).toEqual({ file: 97280, announced: 97280 });
+    expect(screenSizes(240, 135, 120, 'gif')).toEqual({ file: 7776256, announced: 11664128 });
+  });
+});
+
+describe('uploadEstimate', () => {
+  it('uses the reference rates', () => {
+    const { erase, transfer } = uploadEstimate(screenSizes(240, 135, 120, 'gif'));
+    expect(Math.round(erase)).toBe(14);
+    expect(Math.round(transfer)).toBe(518);
+    expect(formatDuration(transfer)).toBe('8 min 38 s');
+    expect(formatDuration(45.4)).toBe('45 s');
+    expect(formatDuration(120)).toBe('2 min');
   });
 });

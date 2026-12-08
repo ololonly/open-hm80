@@ -1,5 +1,5 @@
-//! Still images for the keyboard's 240×135 screen: the file the keyboard stores, and the upload the [`crate::Host`]
-//! runs while active (`0x1D`).
+//! Still images and animated GIFs for the keyboard's 240×135 screen: the file the keyboard stores, and the upload the
+//! [`crate::Host`] runs while active (`0x1D`).
 //!
 //! The upload is shaped like a firmware update (the host announces, the keyboard pulls chunks), but it shares no
 //! code with the firmware path: `0x14` / `0x15` still halt the host, and nothing here builds a hello.
@@ -18,6 +18,8 @@ pub const SCREEN_WIDTH: u16 = 240;
 pub const SCREEN_HEIGHT: u16 = 135;
 /// The most file bytes one chunk reply carries: "32 - header(7) - checksum(1)" (`protocol.py:443`).
 pub const SCREEN_CHUNK_MAX: u8 = 24;
+/// The most frames a GIF can have (`protocol.py:280`). The reference refuses a longer GIF (`gui.py:111-112`).
+pub const SCREEN_MAX_FRAMES: u16 = 120;
 
 /// Header bytes before the pixels (`protocol.py:289-291`).
 const HEADER_SIZE: usize = 41;
@@ -31,7 +33,9 @@ pub enum ScreenProblem {
     Width(u16),
     /// Height outside 1..=135.
     Height(u16),
-    /// The RGBA buffer is not width × height × 4 bytes.
+    /// Frame count outside 1..=120.
+    Frames(u16),
+    /// The RGBA buffer is not width × height × 4 bytes for each frame.
     PixelBuffer {
         /// Bytes needed.
         expected: usize,
@@ -42,7 +46,7 @@ pub enum ScreenProblem {
     Name,
     /// Not a PNG, JPG or BMP file.
     Format(String),
-    /// A GIF. Only still images are supported.
+    /// A GIF given as a still image: GIFs go through [`ScreenFile::animated`].
     Animated,
     /// Transparency was asked for a format other than PNG, or not asked for a PNG. Like the reference, a PNG
     /// always carries an alpha byte per pixel and nothing else does (`gui.py:120`).
@@ -54,12 +58,15 @@ impl fmt::Display for ScreenProblem {
         match self {
             Self::Width(w) => write!(f, "the image is {w} pixels wide; the screen takes 1 to {SCREEN_WIDTH}"),
             Self::Height(h) => write!(f, "the image is {h} pixels high; the screen takes 1 to {SCREEN_HEIGHT}"),
+            Self::Frames(n) => {
+                write!(f, "the GIF has {n} frames; the screen takes 1 to {SCREEN_MAX_FRAMES}")
+            }
             Self::PixelBuffer { expected, actual } => {
                 write!(f, "the image has {actual} bytes of pixels, {expected} were expected")
             }
             Self::Name => f.write_str("the image name is empty or holds a NUL byte"),
             Self::Format(ext) => write!(f, "\"{ext}\" files are not supported; use a PNG, JPG or BMP file"),
-            Self::Animated => f.write_str("animated GIFs are not supported yet; use a PNG, JPG or BMP file"),
+            Self::Animated => f.write_str("a GIF is sent as an animation, not as a still image"),
             Self::Alpha => f.write_str("transparency is sent for PNG files only"),
         }
     }
@@ -86,23 +93,34 @@ fn pixels(rgba: &[u8], alpha: bool) -> Vec<u8> {
     out
 }
 
-/// One still screen file, as `screen_file(name, width, height, 1, 0, alpha, pixels)` builds it
+/// One screen file, as `screen_file(name, width, height, frames, delay_ms, alpha, pixels)` builds it
 /// (`protocol.py:287-292`): `01 00 19 c0`, the name's UTF-8 cut to 19 bytes and padded to 20, then
-/// `<HHHHBI` = width, height, frames (1), delay (0), alpha, pixel byte count, then the sum of those 37 bytes as a
-/// u32 LE, then the pixels, all zero-padded to a multiple of 256. Like the reference, the cut counts bytes, not
-/// characters.
+/// `<HHHHBI` = width, height, frames, delay in ms (one for all frames), alpha, pixel byte count, then the sum of
+/// those 37 bytes as a u32 LE, then the pixels of every frame back to back, all zero-padded to a multiple of 256.
+/// Like the reference, the cut counts bytes, not characters.
 ///
 /// # Errors
-/// If the size is outside the screen, the buffer is not `width × height × 4` RGBA bytes, or the name is empty or
-/// holds a NUL byte.
-pub fn screen_file(name: &str, width: u16, height: u16, alpha: bool, rgba: &[u8]) -> Result<Vec<u8>, ScreenProblem> {
+/// If the size is outside the screen, `frames` is outside 1..=120, the buffer is not `width × height × 4` RGBA bytes
+/// for each frame, or the name is empty or holds a NUL byte.
+pub fn screen_file(
+    name: &str,
+    width: u16,
+    height: u16,
+    frames: u16,
+    delay_ms: u16,
+    alpha: bool,
+    rgba: &[u8],
+) -> Result<Vec<u8>, ScreenProblem> {
     if !(1..=SCREEN_WIDTH).contains(&width) {
         return Err(ScreenProblem::Width(width));
     }
     if !(1..=SCREEN_HEIGHT).contains(&height) {
         return Err(ScreenProblem::Height(height));
     }
-    let expected = usize::from(width) * usize::from(height) * 4;
+    if !(1..=SCREEN_MAX_FRAMES).contains(&frames) {
+        return Err(ScreenProblem::Frames(frames));
+    }
+    let expected = usize::from(width) * usize::from(height) * 4 * usize::from(frames);
     if rgba.len() != expected {
         return Err(ScreenProblem::PixelBuffer { expected, actual: rgba.len() });
     }
@@ -117,10 +135,10 @@ pub fn screen_file(name: &str, width: u16, height: u16, alpha: bool, rgba: &[u8]
     file.resize(4 + NAME_FIELD, 0);
     file.extend(width.to_le_bytes());
     file.extend(height.to_le_bytes());
-    file.extend(1u16.to_le_bytes()); // frames
-    file.extend(0u16.to_le_bytes()); // delay in ms
+    file.extend(frames.to_le_bytes());
+    file.extend(delay_ms.to_le_bytes());
     file.push(u8::from(alpha));
-    // At most 240 × 135 × 3 bytes, so it fits.
+    // At most 240 × 135 × 3 × 120 bytes, so it fits.
     file.extend(u32::try_from(pixels.len()).unwrap_or(u32::MAX).to_le_bytes());
     let sum: u32 = file.iter().map(|&b| u32::from(b)).sum();
     file.extend(sum.to_le_bytes());
@@ -130,7 +148,8 @@ pub fn screen_file(name: &str, width: u16, height: u16, alpha: bool, rgba: &[u8]
     Ok(file)
 }
 
-/// A still image ready to upload, built only by [`ScreenFile::still`], so the host only ever sends a checked file.
+/// An image ready to upload, built only by [`ScreenFile::still`] or [`ScreenFile::animated`], so the host only ever
+/// sends a checked file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScreenFile {
     bytes: Vec<u8>,
@@ -140,8 +159,8 @@ pub struct ScreenFile {
 impl ScreenFile {
     /// Convert a still image the way the reference does (`gui.py:99-140`) for a file with extension `ext`: named
     /// `user.<ext>` (`jpeg` becomes `jpg`), with an alpha byte per pixel for PNG only, announced as
-    /// `pad256(41 + w·h·(3 for PNG, else 2))` (`gui.py:137-138`). For a still image that equals the file's length;
-    /// the reference's quirk (announcing GIFs as if they had alpha) only matters for GIFs, which are refused.
+    /// `pad256(41 + w·h·(3 for PNG, else 2))` (`gui.py:137-138`). For a still image that equals the file's length.
+    /// A GIF is refused here: it goes through [`ScreenFile::animated`].
     ///
     /// The caller scales the image to fit the screen first; this does not scale.
     ///
@@ -157,9 +176,24 @@ impl ScreenFile {
         if alpha != (ext == "png") {
             return Err(ScreenProblem::Alpha);
         }
-        let bytes = screen_file(&format!("user.{ext}"), width, height, alpha, rgba)?;
+        let bytes = screen_file(&format!("user.{ext}"), width, height, 1, 0, alpha, rgba)?;
         let per_pixel = if ext == "png" { 3 } else { 2 };
         let announce = pad256(HEADER_SIZE + usize::from(width) * usize::from(height) * per_pixel);
+        Ok(Self { bytes, announce: u32::try_from(announce).unwrap_or(u32::MAX) })
+    }
+
+    /// Convert a GIF the way the reference does (`gui.py:99-140`): `frames` frames of `width × height` RGBA pixels
+    /// back to back, all the same size, already scaled to fit; one delay for all of them (the reference takes the
+    /// first frame's delay that is not zero, else 0); no alpha; named `user.gif`. Announced as
+    /// `pad256(41 + w·h·frames·3)` (`gui.py:137-138`: "The app announces GIFs as if they had an alpha byte per
+    /// pixel; copy that exactly"), which is more than the file holds. The file header the keyboard gets next carries
+    /// the file's real length, and chunk requests are bounded by it.
+    ///
+    /// # Errors
+    /// See [`ScreenProblem`].
+    pub fn animated(width: u16, height: u16, frames: u16, delay_ms: u16, rgba: &[u8]) -> Result<Self, ScreenProblem> {
+        let bytes = screen_file("user.gif", width, height, frames, delay_ms, false, rgba)?;
+        let announce = pad256(HEADER_SIZE + usize::from(width) * usize::from(height) * usize::from(frames) * 3);
         Ok(Self { bytes, announce: u32::try_from(announce).unwrap_or(u32::MAX) })
     }
 

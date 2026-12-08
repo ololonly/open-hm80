@@ -7,7 +7,8 @@ use hm80_core::{
     Realtime, CATALOG, COUNT_RANGE, LAYERS, MIN_STABLE_HEARTBEATS, MODES, NKEYS, PROFILE_SIZE, TIME_RANGE,
 };
 use hm80_core::{
-    screen_file, ScreenCommand, ScreenFile, ScreenProblem, ScreenUploadState, SCREEN_HEIGHT, SCREEN_WIDTH,
+    screen_file, ScreenCommand, ScreenFile, ScreenProblem, ScreenUploadState, SCREEN_HEIGHT, SCREEN_MAX_FRAMES,
+    SCREEN_WIDTH,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -891,7 +892,7 @@ fn screen_files_match_the_reference() {
     assert_eq!(cases, 6);
     for i in 0..cases {
         let (name, width, height, alpha, rgba, file) = screen_case(&fx, i);
-        let built = screen_file(&name, width, height, alpha, &rgba).expect("valid");
+        let built = screen_file(&name, width, height, 1, 0, alpha, &rgba).expect("valid");
         assert_eq!(to_hex(&built), file, "{name} {width}x{height} alpha {alpha}");
         assert_eq!(built.len() % 256, 0);
     }
@@ -901,7 +902,8 @@ fn screen_files_match_the_reference() {
     assert_eq!(&file[4..23], &name.as_bytes()[..19]);
     assert_eq!(file[23], 0);
     // A full-screen PNG pads 41 + 240·135·3 bytes like `pad256`.
-    let full = screen_file("user.png", SCREEN_WIDTH, SCREEN_HEIGHT, true, &vec![0; 240 * 135 * 4]).expect("valid");
+    let full =
+        screen_file("user.png", SCREEN_WIDTH, SCREEN_HEIGHT, 1, 0, true, &vec![0; 240 * 135 * 4]).expect("valid");
     let padded = &fx["screen_pad256"].as_array().expect("pairs")[5];
     assert_eq!(padded[0].as_u64(), Some(41 + 240 * 135 * 3));
     assert_eq!(Some(full.len() as u64), padded[1].as_u64());
@@ -910,14 +912,17 @@ fn screen_files_match_the_reference() {
 #[test]
 fn screen_files_are_validated() {
     let ok = |w: u16, h: u16| vec![0; usize::from(w) * usize::from(h) * 4];
-    assert_eq!(screen_file("a", 0, 1, false, &[]), Err(ScreenProblem::Width(0)));
-    assert_eq!(screen_file("a", 241, 1, false, &ok(241, 1)), Err(ScreenProblem::Width(241)));
-    assert_eq!(screen_file("a", 1, 0, false, &[]), Err(ScreenProblem::Height(0)));
-    assert_eq!(screen_file("a", 1, 136, false, &ok(1, 136)), Err(ScreenProblem::Height(136)));
-    assert_eq!(screen_file("a", 2, 2, false, &ok(2, 1)), Err(ScreenProblem::PixelBuffer { expected: 16, actual: 8 }));
-    assert_eq!(screen_file("", 1, 1, false, &ok(1, 1)), Err(ScreenProblem::Name));
-    assert_eq!(screen_file("a\0b", 1, 1, false, &ok(1, 1)), Err(ScreenProblem::Name));
-    assert!(screen_file("a", 240, 135, true, &ok(240, 135)).is_ok());
+    assert_eq!(screen_file("a", 0, 1, 1, 0, false, &[]), Err(ScreenProblem::Width(0)));
+    assert_eq!(screen_file("a", 241, 1, 1, 0, false, &ok(241, 1)), Err(ScreenProblem::Width(241)));
+    assert_eq!(screen_file("a", 1, 0, 1, 0, false, &[]), Err(ScreenProblem::Height(0)));
+    assert_eq!(screen_file("a", 1, 136, 1, 0, false, &ok(1, 136)), Err(ScreenProblem::Height(136)));
+    assert_eq!(
+        screen_file("a", 2, 2, 1, 0, false, &ok(2, 1)),
+        Err(ScreenProblem::PixelBuffer { expected: 16, actual: 8 })
+    );
+    assert_eq!(screen_file("", 1, 1, 1, 0, false, &ok(1, 1)), Err(ScreenProblem::Name));
+    assert_eq!(screen_file("a\0b", 1, 1, 1, 0, false, &ok(1, 1)), Err(ScreenProblem::Name));
+    assert!(screen_file("a", 240, 135, 1, 0, true, &ok(240, 135)).is_ok());
 }
 
 #[test]
@@ -933,7 +938,7 @@ fn still_images_are_named_and_announced_like_the_reference() {
         ("bmp", "user.bmp", false, 2),
     ] {
         let file = ScreenFile::still(ext, 3, 5, alpha, &rgba).expect("supported");
-        assert_eq!(file.bytes(), screen_file(name, 3, 5, alpha, &rgba).expect("valid"), "{ext}");
+        assert_eq!(file.bytes(), screen_file(name, 3, 5, 1, 0, alpha, &rgba).expect("valid"), "{ext}");
         let announce = (41 + 3 * 5 * per_pixel).div_ceil(256) * 256;
         assert_eq!(file.announce(), announce, "{ext}");
         assert_eq!(Ok(file.announce()), u32::try_from(file.bytes().len()), "{ext}");
@@ -1047,6 +1052,92 @@ fn out_of_range_chunk_requests_end_the_upload_with_a_cancel() {
     let reply = host.handle(&chunk_request(232, 24)).expect("in range");
     assert_eq!(&reply[..7], &[cmd::SCREEN, 0x04, 232, 0, 0, 0, 24]);
     assert_eq!(host.screen_upload().map(|p| (p.state, p.sent)), Some((ScreenUploadState::Sending, 256)));
+}
+
+/// A fixture GIF: width, height, frames, delay, RGBA, the reference's file and its announced size.
+fn gif_case(fx: &Value, i: usize) -> (u16, u16, u16, u16, Vec<u8>, String, u32) {
+    let case = &fx["screen_gifs"][i];
+    let n = |j: usize| u16::try_from(case[j].as_u64().expect("a number")).expect("small");
+    let announce = u32::try_from(case[6].as_u64().expect("announce")).expect("small");
+    (
+        n(0),
+        n(1),
+        n(2),
+        n(3),
+        from_hex(case[4].as_str().expect("rgba")),
+        case[5].as_str().expect("file").into(),
+        announce,
+    )
+}
+
+#[test]
+fn gifs_match_the_reference() {
+    // Frames back to back, one delay, no alpha, `user.gif` (`protocol.py:287-292`, `gui.py:99-140`); announced with 3
+    // bytes a pixel (`gui.py:137-138`), which for the 10×10 GIF is more than its file.
+    let fx = fixtures();
+    assert_eq!(fx["screen_max_frames"].as_u64(), Some(u64::from(SCREEN_MAX_FRAMES)));
+    let mut sizes = Vec::new();
+    for i in 0..2 {
+        let (width, height, frames, delay, rgba, file, announce) = gif_case(&fx, i);
+        let gif = ScreenFile::animated(width, height, frames, delay, &rgba).expect("valid");
+        assert_eq!(to_hex(gif.bytes()), file, "{width}x{height}x{frames}");
+        assert_eq!(gif.announce(), announce, "{width}x{height}x{frames}");
+        sizes.push((gif.bytes().len(), gif.announce()));
+    }
+    assert_eq!(sizes, [(256, 256), (768, 1024)]);
+    let (.., file, _) = gif_case(&fx, 0);
+    let file = from_hex(&file);
+    assert_eq!(&file[28..32], &[3, 0, 100, 0], "3 frames, 100 ms");
+    assert_eq!(file[32], 0, "no alpha");
+}
+
+#[test]
+fn gifs_are_validated() {
+    let frames = |w: u16, h: u16, n: usize| vec![0; usize::from(w) * usize::from(h) * 4 * n];
+    assert_eq!(ScreenFile::animated(2, 2, 0, 50, &[]), Err(ScreenProblem::Frames(0)));
+    assert_eq!(ScreenFile::animated(1, 1, 121, 50, &frames(1, 1, 121)), Err(ScreenProblem::Frames(121)));
+    assert_eq!(
+        ScreenFile::animated(2, 2, 3, 50, &frames(2, 2, 2)),
+        Err(ScreenProblem::PixelBuffer { expected: 48, actual: 32 })
+    );
+    assert_eq!(ScreenFile::animated(241, 1, 1, 50, &frames(241, 1, 1)), Err(ScreenProblem::Width(241)));
+    // The reference falls back to a delay of 0 when no frame has one; the field is a u16 of milliseconds.
+    assert!(ScreenFile::animated(1, 1, 1, 0, &frames(1, 1, 1)).is_ok());
+    assert!(ScreenFile::animated(1, 1, 1, u16::MAX, &frames(1, 1, 1)).is_ok());
+    // The largest GIF: 120 full-screen frames, announced at 3 bytes a pixel.
+    let full = ScreenFile::animated(240, 135, 120, 100, &frames(240, 135, 120)).expect("valid");
+    assert_eq!(full.bytes().len(), (41 + 240 * 135 * 2 * 120usize).div_ceil(256) * 256);
+    assert_eq!(full.announce(), (41 + 240 * 135 * 3 * 120u32).div_ceil(256) * 256);
+}
+
+#[test]
+fn a_gif_upload_matches_the_reference_and_stops_at_the_real_file_end() {
+    let fx = fixtures();
+    let (width, height, frames, delay, rgba, ..) = gif_case(&fx, 1);
+    let gif = || ScreenFile::animated(width, height, frames, delay, &rgba).expect("valid");
+    let mut host = active_host(factory(), [2, 5, 9]);
+    assert_eq!(
+        host.screen_packet(ScreenCommand::Start(gif())),
+        Some(packet(&fx, "screen_gif_start")),
+        "1024 announced"
+    );
+    for step in fx["screen_gif_exchange"].as_array().expect("steps") {
+        let request: Packet = from_hex(step[0].as_str().expect("hex")).try_into().expect("one packet");
+        let reply: Packet = from_hex(step[1][0].as_str().expect("hex")).try_into().expect("one packet");
+        assert_eq!(host.handle(&request), Some(reply), "reply to {}", step[0]);
+    }
+    assert_eq!(host.screen_upload().map(|p| (p.state, p.sent, p.total)), Some((ScreenUploadState::Done, 768, 768)));
+
+    // Past the file's 768 bytes but inside the announced 1024: the reference would send zeros (`protocol.py:445`);
+    // here the upload fails with a cancel and no data goes out.
+    for (offset, length) in [(768, 24), (760, 24), (1000, 24)] {
+        let mut host = active_host(factory(), [2, 5, 9]);
+        host.screen_packet(ScreenCommand::Start(gif())).expect("active");
+        let header = host.handle(&screen_request(&[0x01])).expect("the header");
+        assert_eq!(&header[22..26], &768u32.to_le_bytes(), "the header gives the real length");
+        assert_eq!(host.handle(&chunk_request(offset, length)), Some(packet(&fx, "screen_cancel")), "{offset}");
+        assert_eq!(host.screen_upload().map(|p| p.state), Some(ScreenUploadState::Failed { offset, length }));
+    }
 }
 
 #[test]
