@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/ololonly/open-hm80/compare/v0.3.1...v0.4.0) (2026-12-08)
+
+
+### Features
+
+* name what every key sends on the board, not only remapped keys ([eea4db2](https://github.com/ololonly/open-hm80/commit/eea4db256439c5308d75fd192c11b0933cc62286))
+
 ## [0.3.1](https://github.com/ololonly/open-hm80/compare/v0.3.0...v0.3.1) (2026-12-07)
 
 
