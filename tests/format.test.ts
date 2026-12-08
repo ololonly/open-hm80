@@ -32,8 +32,8 @@ describe('key assignments', () => {
 
 describe('modeProblem', () => {
   const ranges = { count: [1, 1000] as [number, number], time: [5, 5000] as [number, number] };
-  const tapHold = { mode: 2, name: 'Short/Long', tag: 'S/L', action: 'Tap', action2: 'Hold', count: null, time: 'Hold after' };
-  const nRapid = { mode: 3, name: 'N Rapid fire', tag: 'NRF', action: 'Key', action2: null, count: 'Taps', time: 'Every' };
+  const tapHold = { mode: 2, name: 'Short/Long', tag: 'S/L', action: 'Tap', action2: 'Hold', count: null, time: 'Hold after', jitter: false };
+  const nRapid = { mode: 3, name: 'N Rapid fire', tag: 'NRF', action: 'Key', action2: null, count: 'Taps', time: 'Every', jitter: true };
   const a = [0, 4, 0xff];
 
   it('needs every action the mode sends', () => {

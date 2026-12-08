@@ -70,7 +70,9 @@ Therefore, and not to be weakened for convenience or simpler code:
   Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
   refuses any edit that takes the last Fn key off a layer among 0-4 that had one; hardware-verified. Key modes
   (`set_key_mode` / `get_modes`, table in `hm80-core` `MODES`) go through the same path: keys bound to a layer or Fn
-  function only take Press, and Press removes a mode without a trace; hardware-verified. Global settings change one
+  function only take Press, and Press removes a mode without a trace; hardware-verified. The random 1-5 ms delay (jitter, bit 15 of `time`, `gui.py:1133-1135`) is
+  a `set_key_mode` argument for the modes whose `ModeSpec::jitter` is set (Press/Release, N Rapid fire, Rapid fire) and
+  dropped for the others; the Keys tab checkbox reads and sets it. Not yet verified on hardware. Global settings change one
   at a time (`GlobalEdit` in `hm80-core`, `Core::set_global`): each command queues an edit that the next turn applies
   to the block the keyboard reported last, so its own layer and screen page changes survive; refused until settings
   are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD tab) and switching the keyboard's layer from a

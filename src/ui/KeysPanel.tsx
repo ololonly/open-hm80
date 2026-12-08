@@ -27,6 +27,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
   const [slot, setSlot] = useState<0 | 1>(0);
   const [count, setCount] = useState(10);
   const [time, setTime] = useState(10);
+  const [jitter, setJitter] = useState(false);
   const [picking, setPicking] = useState(false);
   const [note, setNote] = useState<Note>(null);
 
@@ -51,6 +52,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
     setSlot(0);
     setCount(key.count);
     setTime(key.time);
+    setJitter(key.jitter);
     // Only when another key or layer is shown, not when the profile changes after an edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first, layer, modes]);
@@ -97,7 +99,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
     if (press) {
       if (chosen) void run(session.assignAction(layer, selected, chosen), `${labelOf(chosen)} set on`);
     } else if (spec && slots[0]) {
-      const values = { mode, action: slots[0], action2: spec.action2 ? slots[1] : null, count, time };
+      const values = { mode, action: slots[0], action2: spec.action2 ? slots[1] : null, count, time, jitter };
       void run(session.setKeyMode(layer, selected, values), `${spec.name} set on`);
     }
   };
@@ -197,6 +199,17 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
           )}
         </>
       )}
+      <div className="field">
+        <label>
+          <input
+            type="checkbox"
+            checked={!!spec?.jitter && jitter}
+            disabled={!spec?.jitter}
+            onChange={(e) => (setJitter(e.target.checked), setNote(null))}
+          />{' '}
+          Random 1–5 ms delay{spec?.jitter ? '' : ' (not for this mode)'}
+        </label>
+      </div>
       <div className="row">
         <button
           aria-pressed={picking}

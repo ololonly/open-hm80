@@ -131,7 +131,7 @@ fn get_modes() -> ModesView {
 }
 
 /// Give `keys` on `layer` key mode `mode` (the record's mode byte) with its action, second action, count and time
-/// in ms. Values the mode does not use are ignored.
+/// in ms, and whether the firmware adds 1-5 ms at random to each wait. Values the mode does not use are ignored.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn set_key_mode(
@@ -143,8 +143,9 @@ fn set_key_mode(
     action2: Option<[u8; 3]>,
     count: u16,
     time: u16,
+    jitter: bool,
 ) -> Result<(), String> {
-    with_core(&app, |core| core.set_mode(layer, &keys, KeyMode::from(mode), action, action2, count, time))
+    with_core(&app, |core| core.set_mode(layer, &keys, KeyMode::from(mode), action, action2, count, time, jitter))
 }
 
 /// Put `keys` on `layer` back to their factory assignment.

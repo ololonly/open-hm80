@@ -724,12 +724,12 @@ impl Core {
     /// # Errors
     /// If not syncing, a key or the layer does not exist, the action is not known, or Fn would be lost.
     pub fn assign(&mut self, layer: usize, keys: &[usize], action: [u8; 3]) -> Result<(), String> {
-        self.set_mode(layer, keys, KeyMode::Press, action, None, 0, 0)
+        self.set_mode(layer, keys, KeyMode::Press, action, None, 0, 0, false)
     }
 
     /// Give `keys` on `layer` a key mode, like the reference's `apply_mode` (`gui.py:1118-1138`): the mode, its
     /// action, its second action or none, and its count and time. Count and time a mode does not use go back to
-    /// the key's factory values, and the jitter bit is set exactly for the modes that offer it. So Press is also
+    /// the key's factory values, and `jitter` is kept only for the modes that offer it. So Press is also
     /// how a mode is removed, and a mode applied and then removed leaves no trace (`gui.py:1165-1168`).
     ///
     /// Beyond [`KeyBinding::check`], a key whose current action is a layer or Fn function only takes Press:
@@ -747,6 +747,7 @@ impl Core {
         action2: Option<[u8; 3]>,
         count: u16,
         time: u16,
+        jitter: bool,
     ) -> Result<(), String> {
         let spec =
             mode.spec().ok_or_else(|| binding_failed(&ProfileError::Binding(BindingProblem::ModeNotSettable(mode))))?;
@@ -761,7 +762,7 @@ impl Core {
                 action2: action2.map_or(Action::NONE, Action),
                 count: if spec.count.is_some() { count } else { factory.count },
                 time: if spec.time.is_some() { time } else { factory.time },
-                jitter: spec.jitter,
+                jitter: spec.jitter && jitter,
             })
         })
     }
@@ -1228,7 +1229,7 @@ mod tests {
         let (mut core, mut host, dir) = active_core("modes");
         for spec in hm80_core::MODES.iter().filter(|spec| spec.mode != KeyMode::Press) {
             let second = spec.action2.map(|_| B);
-            core.set_mode(3, &[A_KEY, F12], spec.mode, A, second, 7, 50).expect(spec.name);
+            core.set_mode(3, &[A_KEY, F12], spec.mode, A, second, 7, 50, true).expect(spec.name);
             core.turn(&mut host);
             let edited = host.profile().expect("active").clone();
             let expected = KeyBinding {
@@ -1248,12 +1249,18 @@ mod tests {
             assert_eq!(edited.actuation(3, A_KEY), profile(100).actuation(3, A_KEY), "actuation is untouched");
             assert_eq!(Store::new(dir.clone()).load_profile(), Loaded::Ok(edited));
 
-            core.set_mode(3, &[A_KEY], KeyMode::Press, A, None, 0, 0).expect("Press removes the mode");
+            core.set_mode(3, &[A_KEY], KeyMode::Press, A, None, 0, 0, false).expect("Press removes the mode");
             core.restore(3, &[F12]).expect("so does restoring");
             core.turn(&mut host);
             assert_eq!(host.profile(), Some(&profile(100)), "{} leaves no trace", spec.name);
         }
-        core.set_mode(3, &[A_KEY], KeyMode::RapidFire, A, None, 7, 50).expect("valid");
+        core.set_mode(3, &[A_KEY], KeyMode::RapidFire, A, None, 7, 50, false).expect("valid");
+        core.set_mode(3, &[F12], KeyMode::LightHeavy, A, Some(B), 7, 0, true).expect("jitter is ignored where unused");
+        core.turn(&mut host);
+        let edited = host.profile().expect("active");
+        assert!(!edited.binding(3, A_KEY).unwrap().jitter, "off unless asked for");
+        assert!(!edited.binding(3, F12).unwrap().jitter, "dropped for a mode without it");
+        core.restore(3, &[F12]).expect("restored");
         core.assign(3, &[A_KEY], A).expect("assigning a plain key removes the mode too");
         core.turn(&mut host);
         assert_eq!(host.profile(), Some(&profile(100)));
@@ -1264,7 +1271,7 @@ mod tests {
     fn modes_are_refused_when_they_break_a_rule() {
         let (mut core, mut host, _) = active_core("mode-refusals");
         let mut refused = |mode: KeyMode, keys: &[usize], action, action2, count, time, why: &str| {
-            let e = core.set_mode(3, keys, mode, action, action2, count, time).unwrap_err();
+            let e = core.set_mode(3, keys, mode, action, action2, count, time, false).unwrap_err();
             assert!(e.contains(why), "{mode:?}: {e}");
         };
         refused(KeyMode::Cover, &[A_KEY], A, Some(B), 10, 10, "can only be shown");
@@ -1285,14 +1292,17 @@ mod tests {
         refused(KeyMode::RapidFire, &[FN_KEY], SPACE, None, 10, 50, "layer");
         refused(KeyMode::Press, &[FN_KEY], SPACE, None, 10, 50, "Layer4");
         refused(KeyMode::RapidFire, &[], A, None, 10, 50, "Select");
-        assert!(core.set_mode(5, &[60], KeyMode::RapidFire, A, None, 10, 50).unwrap_err().contains("layer"), "L1 key");
-        assert!(core.set_mode(6, &[0], KeyMode::RapidFire, A, None, 10, 50).is_err(), "no layer 6");
+        assert!(
+            core.set_mode(5, &[60], KeyMode::RapidFire, A, None, 10, 50, false).unwrap_err().contains("layer"),
+            "L1 key"
+        );
+        assert!(core.set_mode(6, &[0], KeyMode::RapidFire, A, None, 10, 50, false).is_err(), "no layer 6");
         core.turn(&mut host);
         assert_eq!(host.profile(), Some(&profile(100)), "refused edits change nothing");
 
-        core.set_mode(3, &[A_KEY], KeyMode::RapidFire, A, None, 9999, 50).expect("an unused count is ignored");
-        core.set_mode(3, &[F12], KeyMode::LightHeavy, A, Some(B), 1000, 0).expect("an unused time is ignored");
-        core.set_mode(5, &[0], KeyMode::RapidFire, A, None, 10, 5).expect("the Fn layer's free keys take modes");
+        core.set_mode(3, &[A_KEY], KeyMode::RapidFire, A, None, 9999, 50, false).expect("an unused count is ignored");
+        core.set_mode(3, &[F12], KeyMode::LightHeavy, A, Some(B), 1000, 0, false).expect("an unused time is ignored");
+        core.set_mode(5, &[0], KeyMode::RapidFire, A, None, 10, 5, false).expect("the Fn layer's free keys take modes");
     }
 
     #[test]
@@ -1306,7 +1316,7 @@ mod tests {
         core.confirm_pairing(FW.0).expect("confirmed");
         core.turn(&mut host);
         assert_eq!(core.shown_profile().and_then(|p| p.binding(3, A_KEY).ok()).map(|b| b.mode), Some(KeyMode::Cover));
-        assert!(core.set_mode(3, &[A_KEY], KeyMode::Cover, A, Some(B), 10, 10).is_err());
+        assert!(core.set_mode(3, &[A_KEY], KeyMode::Cover, A, Some(B), 10, 10, false).is_err());
         core.restore(3, &[A_KEY]).expect("restoring removes it");
         core.turn(&mut host);
         assert_eq!(host.profile(), Some(&profile(100)));
