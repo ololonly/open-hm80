@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0](https://github.com/ololonly/open-hm80/compare/v0.5.0...v0.6.0) (2026-12-08)
+
+
+### Features
+
+* build still screen files and run a screen upload in the host ([5e16bef](https://github.com/ololonly/open-hm80/commit/5e16befdae4d08da6b3ff18c2a57d84415487eb2))
+* Calibration tab shows the keyboard's table and colours the keys ([7b294d3](https://github.com/ololonly/open-hm80/commit/7b294d3be56e1ac3d545b1e5f930dc3c8043ef55))
+* Calibration tab starts and stops calibration and marks measured keys ([e34e641](https://github.com/ololonly/open-hm80/commit/e34e6417b85835217fab7f6abf658fec7bd07c37))
+* clicking a layer tab switches the keyboard to that layer ([43d12b9](https://github.com/ololonly/open-hm80/commit/43d12b92f059d76ae8651db96ccc7ec8baeb74e8))
+* publish the keyboard's calibration table read-only (get_calibration) ([65cbd22](https://github.com/ololonly/open-hm80/commit/65cbd22a900dde774c4bed74f8b73bb7339c65b2))
+* refuse other setting changes while the keyboard calibrates ([3de33bd](https://github.com/ololonly/open-hm80/commit/3de33bd9bc421a7351b658f478a24a6fca4d2415))
+* Screen tab uploads a still image to the keyboard ([40095a2](https://github.com/ololonly/open-hm80/commit/40095a28cca7b4bdbc1f538ee94f3fdea5de01e5))
+* screen upload commands with throttled progress, cancel on quit and close ([a02fb90](https://github.com/ololonly/open-hm80/commit/a02fb902d11114ae4261854cef0aeabac494333e))
+* serve writes a calibration command through the one write site ([ad2b33e](https://github.com/ololonly/open-hm80/commit/ad2b33e523504486f666c54da8c385d65b4cf0ad))
+* set and clear SOCD pairs in a new SOCD tab ([b99566e](https://github.com/ololonly/open-hm80/commit/b99566eae3c83e3ff349fd31044fa74df0342bc6))
+* start and cancel screen uploads from the serve loop ([ef395e3](https://github.com/ololonly/open-hm80/commit/ef395e3b5e707d1f8a98e0c4c16f51a651f84335))
+* start and stop calibration, and stop it on window close and quit ([c036ffb](https://github.com/ololonly/open-hm80/commit/c036ffb2cd1e8eb05077204dbbc633bf4b8fe01a))
+* the host builds the calibration start and stop packets, only while active ([9d248f6](https://github.com/ololonly/open-hm80/commit/9d248f6c9f81fb4123d5c1ade05ebfb2f1b19b43))
+* typed global settings edits and SOCD pairs in the core ([4ab0933](https://github.com/ololonly/open-hm80/commit/4ab0933534d63ba154d06dded0a6b1f566b68cc3))
+
+
+### Bug Fixes
+
+* change one global setting at a time on the keyboard's own block ([cbce6d5](https://github.com/ololonly/open-hm80/commit/cbce6d56ebc2f3d2ad904ad0dd2db2830767e59e))
+
 ## [0.5.0](https://github.com/ololonly/open-hm80/compare/v0.4.0...v0.5.0) (2026-12-08)
 
 
