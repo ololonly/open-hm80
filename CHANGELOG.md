@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/ololonly/open-hm80/compare/v0.6.0...v0.7.0) (2026-12-08)
+
+
+### Features
+
+* check for updates and read the app version from the window ([5fab564](https://github.com/ololonly/open-hm80/commit/5fab564fed7016e88b6f7976927e75d642691067))
+* random 1-5 ms delay option for key modes ([e97e5fc](https://github.com/ololonly/open-hm80/commit/e97e5fc4fb22965205cf7bd1336b4fa24f940620))
+* window shell of the redesign ([f84efb6](https://github.com/ololonly/open-hm80/commit/f84efb68b017d6855d8c561b8c6d2cd655b85292))
+
 ## [0.6.0](https://github.com/ololonly/open-hm80/compare/v0.5.0...v0.6.0) (2026-12-08)
 
 
