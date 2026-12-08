@@ -19,8 +19,8 @@ interface Props {
 
 /**
  * The keyboard drawn in its stock colorway. Each key shows where it actuates on the layer shown, and what it sends
- * there if that is not the key's own action (as on the Fn layer), with a dot if the user changed it; the key being
- * pressed fills from the top as far as it has travelled.
+ * there if that is not the key's own action (as on the Fn layer), with a dot if the user changed it, and a short tag
+ * if it has a key mode; the key being pressed fills from the top as far as it has travelled.
  */
 export const KeyboardView = memo(function KeyboardView(props: Props) {
   const { profile, layer, selected, realtime, screenLines, onSelect } = props;
@@ -80,7 +80,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               className={classes}
               role="checkbox"
               aria-checked={isSelected}
-              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${value ? `, actuates at ${value} millimetres` : ''}`}
+              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${record?.modeTag ? `, ${record.modeName}` : ''}${value ? `, actuates at ${value} millimetres` : ''}`}
               tabIndex={0}
               onClick={(e) => onSelect(key.index, e.shiftKey || e.ctrlKey || e.metaKey)}
               onKeyDown={(e) => {
@@ -95,6 +95,11 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               <text className="key-label" x={x + 8} y={y + 19} {...fit}>
                 {legend}
               </text>
+              {record?.modeTag && (
+                <text className="key-value" x={x + 8} y={y + 33}>
+                  {record.modeTag}
+                </text>
+              )}
               {remapped && <circle className="key-mark" cx={x + w - 9} cy={y + 10} r={3.5} />}
               <text className="key-value" x={x + w - 8} y={y + h - 9} textAnchor="end">
                 {value}

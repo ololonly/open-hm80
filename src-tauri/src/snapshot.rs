@@ -1,6 +1,6 @@
 use hm80_core::{
-    Action, Field, FirmwareVersion, HaltReason, Host, KeyBinding, Mode, Profile, CATALOG, GLOBALS_SIZE, LAYERS,
-    LIGHTING_SIZE, NKEYS,
+    Field, FirmwareVersion, HaltReason, Host, KeyBinding, Mode, Profile, CATALOG, COUNT_RANGE, GLOBALS_SIZE, LAYERS,
+    LIGHTING_SIZE, MODES, NKEYS, TIME_RANGE,
 };
 use serde::Serialize;
 
@@ -100,6 +100,7 @@ pub struct Snapshot {
 
 /// One per-key record with every field, for the window. Distances are in 0.01 mm.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KeyRecord {
     pub travel: u16,
     pub init: u16,
@@ -110,9 +111,17 @@ pub struct KeyRecord {
     pub action: [u8; 3],
     pub action2: [u8; 3],
     pub count: u16,
+    /// In ms, without the jitter bit.
     pub time: u16,
-    /// A short name for `action` ([`Action::label`]).
+    /// Whether the firmware adds 1-5 ms at random to each wait (bit 15 of the stored time).
+    pub jitter: bool,
+    /// A short name for `action` ([`hm80_core::Action::label`]).
     pub label: String,
+    /// A short name for `action2`.
+    pub label2: String,
+    /// The mode's name ([`hm80_core::KeyMode::name`]) and tag for the drawn keyboard, empty for Press.
+    pub mode_name: String,
+    pub mode_tag: &'static str,
     /// The action the key has out of the box on this layer ([`KeyBinding::factory`]).
     pub factory: [u8; 3],
 }
@@ -143,6 +152,47 @@ pub fn catalog() -> Vec<ActionGroupView> {
         .collect()
 }
 
+/// A mode the app can set ([`MODES`]): its byte and how the form presents it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ModeView {
+    pub mode: u8,
+    pub name: &'static str,
+    pub tag: &'static str,
+    pub action: &'static str,
+    pub action2: Option<&'static str>,
+    pub count: Option<&'static str>,
+    pub time: Option<&'static str>,
+}
+
+/// Every mode the app can set, and the ranges of count and time where a mode uses them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModesView {
+    pub modes: Vec<ModeView>,
+    pub count: [u16; 2],
+    pub time: [u16; 2],
+}
+
+/// The modes, for the window. Static data.
+#[must_use]
+pub fn modes() -> ModesView {
+    ModesView {
+        modes: MODES
+            .iter()
+            .map(|m| ModeView {
+                mode: m.mode.into(),
+                name: m.name,
+                tag: m.tag,
+                action: m.action,
+                action2: m.action2,
+                count: m.count,
+                time: m.time,
+            })
+            .collect(),
+        count: [*COUNT_RANGE.start(), *COUNT_RANGE.end()],
+        time: [*TIME_RANGE.start(), *TIME_RANGE.end()],
+    }
+}
+
 /// The profile as the window shows it: the layer names, and `keys[layer][key]` for every real key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProfileView {
@@ -156,18 +206,22 @@ impl ProfileView {
     pub fn of(profile: &Profile) -> Self {
         let record = |layer, key| {
             let get = |field| profile.get(layer, key, field).expect("a real key");
-            let [action, action2] = profile.actions(layer, key).expect("a real key");
+            let binding = profile.binding(layer, key).expect("a real key");
             KeyRecord {
                 travel: get(Field::Travel),
                 init: get(Field::Init),
                 press: get(Field::Press),
                 release: get(Field::Release),
                 mode: get(Field::Mode),
-                action,
-                action2,
-                count: get(Field::Count),
-                time: get(Field::Time),
-                label: Action(action).label(),
+                action: binding.action.0,
+                action2: binding.action2.0,
+                count: binding.count,
+                time: binding.time,
+                jitter: binding.jitter,
+                label: binding.action.label(),
+                label2: binding.action2.label(),
+                mode_name: binding.mode.name(),
+                mode_tag: binding.mode.tag(),
                 factory: KeyBinding::factory(layer, key).expect("a real key").action.0,
             }
         };
@@ -297,7 +351,11 @@ mod tests {
                 action2: [0x00, 0x07, 0xff],
                 count: 10,
                 time: 10,
+                jitter: false,
                 label: "A".into(),
+                label2: "D".into(),
+                mode_name: "Press".into(),
+                mode_tag: "",
                 factory: [0x00, 0x04, 0xff],
             }
         );
@@ -309,6 +367,40 @@ mod tests {
         assert_eq!(json["keys"][0][47]["action2"], serde_json::json!([0, 7, 255]));
         assert_eq!(json["keys"][5][83]["travel"], view.keys[5][83].travel);
         assert_eq!(json["keys"][0][47]["label"], "A");
+        assert_eq!(
+            (json["keys"][0][47]["label2"].clone(), json["keys"][0][47]["modeTag"].clone()),
+            ("D".into(), "".into())
+        );
+    }
+
+    #[test]
+    fn a_key_mode_reads_without_the_jitter_bit() {
+        let mut profile = crate::store::tests::profile(100);
+        profile.set(0, 3, Field::Mode, 4).expect("a key");
+        profile.set(0, 3, Field::Time, 0x8000 + 40).expect("a key");
+        profile.set(1, 3, Field::Mode, 5).expect("a key");
+        let view = ProfileView::of(&profile);
+        let rapid = &view.keys[0][3];
+        assert_eq!(
+            (rapid.time, rapid.jitter, rapid.mode_name.as_str(), rapid.mode_tag),
+            (40, true, "Rapid fire", "RF")
+        );
+        assert_eq!((view.keys[1][3].mode_tag, view.keys[1][3].mode_name.starts_with("Cover")), ("SOCD", true));
+    }
+
+    #[test]
+    fn the_modes_serialize_for_the_window() {
+        let json = serde_json::to_value(modes()).expect("serializes");
+        assert_eq!(
+            (json["count"].clone(), json["time"].clone()),
+            (serde_json::json!([1, 1000]), serde_json::json!([5, 5000]))
+        );
+        assert_eq!(json["modes"].as_array().map(Vec::len), Some(MODES.len()));
+        assert_eq!(
+            json["modes"][2],
+            serde_json::json!({ "mode": 2, "name": "Short/Long", "tag": "S/L", "action": "Tap", "action2": "Hold",
+                                "count": null, "time": "Hold after" })
+        );
     }
 
     #[test]

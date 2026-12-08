@@ -15,7 +15,7 @@ mod update;
 use std::sync::Mutex;
 use std::thread;
 
-use hm80_core::{Actuation, GLOBALS_SIZE, LIGHTING_SIZE};
+use hm80_core::{Actuation, KeyMode, GLOBALS_SIZE, LIGHTING_SIZE};
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
 
@@ -23,7 +23,7 @@ pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
 pub use sync::{decide, Attention, Decision};
 
 use monitor::{emit, lock};
-use snapshot::{ActionGroupView, ProfileView};
+use snapshot::{ActionGroupView, ModesView, ProfileView};
 
 /// Run `f` on the core, then publish what it changed.
 fn with_core<T>(app: &AppHandle, f: impl FnOnce(&mut sync::Core) -> T) -> T {
@@ -116,6 +116,29 @@ fn assign_action(app: AppHandle, layer: usize, keys: Vec<usize>, action: [u8; 3]
     with_core(&app, |core| core.assign(layer, &keys, action))
 }
 
+/// Every key mode the app can set, and the ranges of count and time. Static data.
+#[tauri::command]
+fn get_modes() -> ModesView {
+    snapshot::modes()
+}
+
+/// Give `keys` on `layer` key mode `mode` (the record's mode byte) with its action, second action, count and time
+/// in ms. Values the mode does not use are ignored.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+fn set_key_mode(
+    app: AppHandle,
+    layer: usize,
+    keys: Vec<usize>,
+    mode: u8,
+    action: [u8; 3],
+    action2: Option<[u8; 3]>,
+    count: u16,
+    time: u16,
+) -> Result<(), String> {
+    with_core(&app, |core| core.set_mode(layer, &keys, KeyMode::from(mode), action, action2, count, time))
+}
+
 /// Put `keys` on `layer` back to their factory assignment.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
@@ -175,6 +198,8 @@ pub fn run() {
             set_actuation,
             get_actions,
             assign_action,
+            get_modes,
+            set_key_mode,
             restore_keys,
             set_lighting,
             set_globals

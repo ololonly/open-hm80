@@ -36,11 +36,18 @@ export interface KeyRecord {
   mode: number;
   /** What the key sends: [type][code][extra]. */
   action: [number, number, number];
+  /** The second action of a key mode that has one. */
   action2: [number, number, number];
   count: number;
+  /** In ms, without the jitter bit. */
   time: number;
+  jitter: boolean;
   /** A short name for `action`; unknown actions are shown as their bytes. */
   label: string;
+  label2: string;
+  /** The key mode's name, also for modes that can only be shown, and its tag on the board ('' for Press). */
+  modeName: string;
+  modeTag: string;
   /** The action the key has out of the box on this layer. */
   factory: [number, number, number];
 }
@@ -55,6 +62,36 @@ export interface ActionChoice {
 export interface ActionGroup {
   name: string;
   actions: ActionChoice[];
+}
+
+/**
+ * A key mode the app can set: `ModeView` in src-tauri/src/snapshot.rs. What the form calls the action, and the
+ * second action, count and time where the mode uses them (null where it does not).
+ */
+export interface ModeInfo {
+  mode: number;
+  name: string;
+  tag: string;
+  action: string;
+  action2: string | null;
+  count: string | null;
+  time: string | null;
+}
+
+/** Every mode the app can set, and the [min, max] of count and of time in ms. */
+export interface Modes {
+  modes: ModeInfo[];
+  count: [number, number];
+  time: [number, number];
+}
+
+/** What a key mode is set with; `action2`, `count` and `time` are ignored by modes that do not use them. */
+export interface ModeValues {
+  mode: number;
+  action: readonly number[];
+  action2: readonly number[] | null;
+  count: number;
+  time: number;
 }
 
 /** The profile shown (`ProfileView`): layer names, and `keys[layer][key]` for every key drawn. */
@@ -216,6 +253,16 @@ export class Session {
   /** Make keys on a layer plain keys sending `action`. @throws Error if refused (e.g. the last Fn key). */
   async assignAction(layer: number, keys: readonly number[], action: readonly number[]): Promise<void> {
     await call('assign_action', { layer, keys, action });
+  }
+
+  /** Every key mode the app can set, with its fields and their ranges. */
+  async getModes(): Promise<Modes> {
+    return call<Modes>('get_modes');
+  }
+
+  /** Give keys on a layer a key mode. @throws Error if refused (e.g. a mode on a layer or Fn key). */
+  async setKeyMode(layer: number, keys: readonly number[], values: ModeValues): Promise<void> {
+    await call('set_key_mode', { layer, keys, ...values });
   }
 
   /** Put keys on a layer back to their factory assignment. @throws Error if refused. */
