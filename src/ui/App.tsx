@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { session, useSession } from '../session/useSession';
+import { CalibrationPanel } from './CalibrationPanel';
 import { ActuationPanel } from './ActuationPanel';
 import { LAYERS } from './constants';
 import { Diagnostics } from './Diagnostics';
@@ -24,7 +25,7 @@ export function App() {
   const state = useSession();
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd'>('actuation');
+  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd' | 'calibration'>('actuation');
 
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
   const keyboardLayer = state.activeLayer;
@@ -91,6 +92,7 @@ export function App() {
         selected={selected}
         realtime={state.realtime}
         socd={state.socd?.[layer] ?? null}
+        calibration={tab === 'calibration' && state.profile ? state.calibration : null}
         screenLines={screenLines}
         onSelect={onSelect}
       />
@@ -119,6 +121,9 @@ export function App() {
             <button role="tab" aria-selected={tab === 'socd'} onClick={() => setTab('socd')}>
               SOCD
             </button>
+            <button role="tab" aria-selected={tab === 'calibration'} onClick={() => setTab('calibration')}>
+              Calibration
+            </button>
           </div>
           {tab === 'actuation' ? (
             <ActuationPanel
@@ -131,6 +136,8 @@ export function App() {
             <LightingPanel state={state} layer={layer} />
           ) : tab === 'keys' ? (
             <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} />
+          ) : tab === 'calibration' ? (
+            <CalibrationPanel state={state} selected={selectedList} />
           ) : (
             <SocdPanel state={state} layer={layer} selected={selectedList} />
           )}

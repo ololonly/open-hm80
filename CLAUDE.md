@@ -75,6 +75,9 @@ Therefore, and not to be weakened for convenience or simpler code:
   to the block the keyboard reported last, so its own layer and screen page changes survive; refused until settings
   are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD tab) and switching the keyboard's layer from a
   layer tab (`set_active_layer`) use it; hardware-verified.
+  Calibration is shown read only (Calibration tab; `Host::calibration()`, `get_calibration` with a `calibrationRev` in the
+  snapshot, empty after a disconnect); the hello flag stays 0 and nothing calibration-related is sent. Not yet verified on
+  hardware: whether the keyboard sends the table without the hello flag is unknown until tested.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in

@@ -1,4 +1,4 @@
-import type { ModeInfo, Modes } from '../session/session';
+import type { CalibrationView, ModeInfo, Modes } from '../session/session';
 
 /** A distance stored in 0.01 mm, as millimetres with two decimals. */
 export const mm = (hundredths: number): string => (hundredths / 100).toFixed(2);
@@ -85,3 +85,9 @@ export function hexToHueSat(hex: string): { hue: number; sat: number } {
   }
   return { hue: Math.round(hue), sat: max === 0 ? 0 : Math.round((d / max) * 255) };
 }
+
+export type CalibrationKind = 'ok' | 'failed' | 'never' | 'unknown' | 'none';
+
+/** How a key's calibration reads: status 2 ok, 1 failed, 0 never; `none` where the key has not reported. */
+export const calibrationKind = (entry: CalibrationView | null | undefined): CalibrationKind =>
+  !entry ? 'none' : entry.status === 2 ? 'ok' : entry.status === 1 ? 'failed' : entry.status === 0 ? 'never' : 'unknown';

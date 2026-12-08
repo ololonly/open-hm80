@@ -100,6 +100,13 @@ export interface ProfileView {
   keys: KeyRecord[][];
 }
 
+/** One key's calibration as the keyboard reported it. `status`: 2 ok, 1 failed, 0 never calibrated. */
+export interface CalibrationView {
+  status: number;
+  rest: number;
+  bottom: number;
+}
+
 /** What the Rust core publishes: `Snapshot` in src-tauri/src/snapshot.rs. */
 interface CoreSnapshot {
   phase: 'disconnected' | 'busy' | 'listening' | 'active';
@@ -125,6 +132,10 @@ interface CoreSnapshot {
   profileStatus: 'ok' | 'missing' | 'corrupt';
   profileError: string | null;
   profileRev: number;
+  /** Bumps when `get_calibration` has something new; the table itself does not ride in the snapshot. */
+  calibrationRev: number;
+  /** How many keys have reported their calibration in this connection. */
+  calibrationKeys: number;
   pendingImport: string | null;
   pairedFirmware: FirmwareVersion | null;
 }
@@ -146,6 +157,8 @@ export interface SessionState extends Omit<CoreSnapshot, 'phase' | 'lighting' | 
   /** The pending import if there is one, else the stored profile. */
   profile: ProfileView | null;
   profileSource: 'imported' | 'stored' | null;
+  /** Calibration per key index as the keyboard sent it this connection; null where nothing arrived. Read only. */
+  calibration: readonly (CalibrationView | null)[];
 }
 
 const OFFLINE: CoreSnapshot = {
@@ -170,6 +183,8 @@ const OFFLINE: CoreSnapshot = {
   profileStatus: 'missing',
   profileError: null,
   profileRev: 0,
+  calibrationRev: 0,
+  calibrationKeys: 0,
   pendingImport: null,
   pairedFirmware: null,
 };
@@ -193,6 +208,8 @@ export class Session {
   private core = OFFLINE;
   private profile: ProfileView | null = null;
   private fetchedRev = -1;
+  private calibration: readonly (CalibrationView | null)[] = [];
+  private fetchedCalibrationRev = 0;
   private snapshot = this.toState();
 
   constructor() {
@@ -323,6 +340,17 @@ export class Session {
       this.fetchedRev = core.profileRev;
       void this.fetchProfile(core.profileRev);
     }
+    if (core.calibrationRev !== this.fetchedCalibrationRev) {
+      this.fetchedCalibrationRev = core.calibrationRev;
+      void this.fetchCalibration(core.calibrationRev);
+    }
+    this.notify();
+  }
+
+  private async fetchCalibration(rev: number): Promise<void> {
+    const table = await invoke<(CalibrationView | null)[]>('get_calibration').catch(() => []);
+    if (rev !== this.fetchedCalibrationRev) return;
+    this.calibration = table;
     this.notify();
   }
 
@@ -350,6 +378,7 @@ export class Session {
       lighting: core.lighting.map((s) => (s ? Uint8Array.from(s) : null)),
       globals: core.globals ? Uint8Array.from(core.globals) : null,
       profile: this.profile,
+      calibration: this.calibration,
       profileSource: core.pendingImport !== null ? 'imported' : this.profile ? 'stored' : null,
     };
   }
