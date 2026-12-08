@@ -24,3 +24,5 @@ export const ACTUATION_PRESETS = [
 /** The keyboard's screen in pixels (`SCREEN_WIDTH`, `SCREEN_HEIGHT` in crates/hm80-core). */
 export const SCREEN_WIDTH = 240;
 export const SCREEN_HEIGHT = 135;
+/** The most frames a GIF can have (`SCREEN_MAX_FRAMES` in crates/hm80-core, `protocol.py:280`). */
+export const SCREEN_MAX_FRAMES = 120;
