@@ -742,3 +742,59 @@ fn socd_pairs_are_validated_against_the_profile() {
     assert_eq!((&p.globals()[..13], &p.globals()[15..]), (&before[..13], &before[15..]), "nothing else changes");
     assert_eq!(p.edit_globals(GlobalEdit::ActiveLayer(5)), refused(GlobalsProblem::NoSuchLayer(5)));
 }
+
+/// A `0x19` packet from the keyboard: `[0x19]` then six-byte entries `[key][status][rest u16 le][bottom u16 le]`.
+fn calibration_packet(entries: &[[u8; 6]]) -> Packet {
+    let mut body = vec![cmd::CALIBRATION];
+    entries.iter().for_each(|e| body.extend(e));
+    pkt(&body)
+}
+
+#[test]
+fn calibration_table_is_read_five_keys_a_packet() {
+    let mut host = Host::new();
+    assert!(host.calibration().is_empty(), "nothing is reported until the keyboard sends it");
+    // Reference `protocol.py:408-414`: entries are (key, status, rest u16, bottom u16), five to a packet.
+    let reply = host.handle(&calibration_packet(&[
+        [0, 2, 0x34, 0x12, 0x78, 0x56],
+        [1, 1, 10, 0, 20, 0],
+        [2, 0, 0, 0, 0, 0],
+        [83, 2, 1, 0, 2, 0],
+        [40, 2, 0xff, 0xff, 0xfe, 0xff],
+    ]));
+    assert_eq!(reply, None, "the table is only read, never answered");
+    let table = host.calibration();
+    assert_eq!(table.len(), 5);
+    assert_eq!(table[&0], hm80_core::CalibrationEntry { status: 2, rest: 0x1234, bottom: 0x5678 });
+    assert_eq!(table[&1], hm80_core::CalibrationEntry { status: 1, rest: 10, bottom: 20 });
+    assert_eq!(table[&2], hm80_core::CalibrationEntry { status: 0, rest: 0, bottom: 0 });
+    assert_eq!(table[&83].status, 2);
+    assert_eq!((table[&40].rest, table[&40].bottom), (0xffff, 0xfffe));
+}
+
+#[test]
+fn calibration_single_key_form_and_later_reports_replace() {
+    let mut host = Host::new();
+    // Byte 7 is 0xFE: only the first entry (bytes 1-6) is a key.
+    let mut single = vec![cmd::CALIBRATION, 7, 2, 100, 0, 200, 0, 0xfe, 9, 9, 9, 9, 9];
+    single.resize(31, 0);
+    host.handle(&pkt(&single));
+    assert_eq!(host.calibration().len(), 1, "the bytes after the marker are not entries");
+    assert_eq!(host.calibration()[&7], hm80_core::CalibrationEntry { status: 2, rest: 100, bottom: 200 });
+    host.handle(&calibration_packet(&[[7, 1, 5, 0, 6, 0]]));
+    assert_eq!(host.calibration()[&7].status, 1, "the newest report wins");
+}
+
+#[test]
+fn calibration_entries_for_unknown_keys_are_ignored() {
+    let mut host = Host::new();
+    let beyond = u8::try_from(NKEYS).expect("fits");
+    host.handle(&calibration_packet(&[
+        [beyond, 2, 1, 0, 2, 0],
+        [0xff, 2, 1, 0, 2, 0],
+        [3, 2, 1, 0, 2, 0],
+        [beyond + 1, 1, 1, 0, 2, 0],
+        [200, 1, 1, 0, 2, 0],
+    ]));
+    assert_eq!(host.calibration().keys().copied().collect::<Vec<_>>(), vec![3]);
+}
