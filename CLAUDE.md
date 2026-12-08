@@ -7,7 +7,7 @@ system and fully replaces the stock driver.
 Read `README.md`, `crates/hm80-core/src/lib.rs` and `crates/hm80-core/src/host.rs` first: they describe the
 protocol and the safety model. The protocol was reverse engineered in
 [HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (screen,
-calibration, custom per-key lighting).
+custom per-key lighting).
 
 ## Working with the user
 
@@ -75,9 +75,15 @@ Therefore, and not to be weakened for convenience or simpler code:
   to the block the keyboard reported last, so its own layer and screen page changes survive; refused until settings
   are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD tab) and switching the keyboard's layer from a
   layer tab (`set_active_layer`) use it; hardware-verified.
-  Calibration is shown read only (Calibration tab; `Host::calibration()`, `get_calibration` with a `calibrationRev` in the
-  snapshot, empty after a disconnect); the hello flag stays 0 and nothing calibration-related is sent.
-  Hardware-verified: the keyboard sends the whole table on every connection without the hello flag.
+  The calibration table is shown on the Calibration tab (`Host::calibration()`, `get_calibration` with a `calibrationRev`
+  in the snapshot, empty after a disconnect). Hardware-verified: the keyboard sends the whole table on every
+  connection without the hello flag. Running calibration (`start_calibration` / `stop_calibration`, refused unless
+  settings are live) sends only `19 01` (start) and `19 00` (stop and save), built by `Host::calibration_packet` only
+  while active; `19 02` (factory reset of calibration) cannot be built. The hello's calibration-page flag (byte 28) is
+  deliberately left at 0. While calibrating, `Core::edit` refuses every other setting; closing the window and tray
+  Quit send the stop first (Quit waits at most 1 s for it to be written); a disconnect or a halt ends the run (the
+  keyboard discards an unsaved run when unplugged); updates are refused while calibrating. Keys reported in the
+  single-key form (`0xFE`) during a run are marked `measured`. Not yet verified on hardware.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in

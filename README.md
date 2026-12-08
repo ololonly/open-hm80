@@ -26,9 +26,10 @@ Light/Heavy. Layer and Fn keys stay plain keys, and a mode cannot send a layer f
 hardware. The SOCD tab sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
 verified on hardware. The Calibration tab shows the calibration table the keyboard sends on every connection (status,
-rest and bottom per key), read only; verified on hardware.
+rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
+bottom, then Stop and save. Running calibration is not verified on hardware yet.
 
-Not ported yet: screen images, running calibration,
+Not ported yet: screen images,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
 
@@ -200,5 +201,6 @@ CDC-ACM serial, 32-byte packets: `[cmd][30 bytes][sum of bytes 0..30 & 0xFF]`.
 | `0x16` | both | per-layer lighting struct (5 bytes) |
 | `0x17` | both | global settings block (21 bytes) |
 | `0x18` | kb → host, reply | pull one 18-byte per-key record |
-| `0x19` | kb → host | calibration table |
+| `0x19` | kb → host | calibration table, 5 keys a packet; `0xFE` in byte 7: one key just measured |
+| `0x19` | host → kb | `19 01` start calibration, `19 00` stop and save; `19 02` (factory reset) is never sent |
 | `0x1D` | both | screen image upload |
