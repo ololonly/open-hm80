@@ -27,10 +27,11 @@ hardware. The SOCD tab sets two SOCD pairs on each of layers 1-3 (while both key
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
 verified on hardware. The Calibration tab shows the calibration table the keyboard sends on every connection (status,
 rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
-bottom, then Stop and save. Running calibration is verified on hardware.
+bottom, then Stop and save. Running calibration is verified on hardware. The Screen tab uploads a still image (PNG,
+JPG or BMP, scaled down to fit 240×135) to the keyboard's screen, with a progress bar and Cancel; the keyboard erases
+its stored image first. Screen upload is not yet verified on hardware.
 
-Not ported yet: screen images,
-custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
+Not ported yet: animated GIFs on the screen, custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
 
 ## Run the desktop app
@@ -203,4 +204,5 @@ CDC-ACM serial, 32-byte packets: `[cmd][30 bytes][sum of bytes 0..30 & 0xFF]`.
 | `0x18` | kb → host, reply | pull one 18-byte per-key record |
 | `0x19` | kb → host | calibration table, 5 keys a packet; `0xFE` in byte 7: one key just measured |
 | `0x19` | host → kb | `19 01` start calibration, `19 00` stop and save; `19 02` (factory reset) is never sent |
-| `0x1D` | both | screen image upload |
+| `0x1D` | host → kb | screen upload: `1D 02 <u32 size>` start, `1D 03 <name> <u32 length>` file header, `1D 04 <u32 offset> <u8 n> <data>` chunk (n ≤ 24), `1D 07` end, `1D 06` cancel |
+| `0x1D` | kb → host | screen upload: `1D 01` ready, `1D 03 <u32 offset> <u8 n>` chunk request, `1D 05` file done |
