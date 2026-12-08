@@ -77,6 +77,8 @@ export interface ModeInfo {
   action2: string | null;
   count: string | null;
   time: string | null;
+  /** Whether the mode takes the random 1-5 ms delay. */
+  jitter: boolean;
 }
 
 /** Every mode the app can set, and the [min, max] of count and of time in ms. */
@@ -93,6 +95,7 @@ export interface ModeValues {
   action2: readonly number[] | null;
   count: number;
   time: number;
+  jitter: boolean;
 }
 
 /** The profile shown (`ProfileView`): layer names, and `keys[layer][key]` for every key drawn. */

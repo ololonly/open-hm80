@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { formatVersion } from './format';
@@ -68,9 +68,12 @@ export function Header({ state, section, onSection, lockedTo, lockReason, onResu
   return (
     <header className="win-header">
       <div className="status-row">
-        <span className={`pill pill-${status.tone}`} role="status">
-          {status.pill}
-        </span>
+        {/* Plain syncing is the normal state and the board's own screen says it: the pill is for everything else. */}
+        {status.tone !== 'sync' && (
+          <span className={`pill pill-${status.tone}`} role="status">
+            {status.pill}
+          </span>
+        )}
         <span className="status-detail" title={status.detail}>
           {status.detail}
         </span>
@@ -135,15 +138,9 @@ export function Header({ state, section, onSection, lockedTo, lockReason, onResu
 }
 
 function SectionGroup({ caption, children }: { caption: string; children: ReactNode }) {
-  const id = useId();
   return (
-    <div className="section-group">
-      <span className="group-caption" id={id}>
-        {caption}
-      </span>
-      <div role="tablist" aria-labelledby={id}>
-        {children}
-      </div>
+    <div className="section-group" role="tablist" aria-label={caption}>
+      {children}
     </div>
   );
 }

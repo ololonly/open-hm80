@@ -28,6 +28,8 @@ export function LiveBar({
   }
   const record = profile?.keys[layer]?.[rt.key];
   const travelUm = (profile?.keys[0]?.[rt.key]?.travel ?? 330) * 10;
+  // A hard press reads a little past the nominal travel (the switch bottoms out below its calibrated point).
+  const down = (um: number) => mmOf(Math.min(um, travelUm));
   const share = (um: number) => `${Math.max(0, Math.min((um * 100) / travelUm, 100))}%`;
   return (
     <div className="live-bar">
@@ -38,10 +40,10 @@ export function LiveBar({
         {record && <div className="live-mark" style={{ left: share((record.init + record.press) * 10) }} />}
       </div>
       <span>
-        {mmOf(rt.depthUm)} / {mmOf(travelUm)} mm
+        {down(rt.depthUm)} / {mmOf(travelUm)} mm
       </span>
       <span className="dim">
-        deepest {mmOf(rt.deepestUm)} · released at {mmOf(rt.releaseAtUm)}
+        deepest {down(rt.deepestUm)} · released at {mmOf(rt.releaseAtUm)}
       </span>
       <span className={rt.triggered ? 'tag live' : 'tag'}>{rt.triggered ? 'triggered' : 'not triggered'}</span>
     </div>

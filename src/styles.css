@@ -210,29 +210,25 @@ button.icon {
 .sections {
   display: flex;
   align-items: flex-end;
-  gap: 28px;
-  height: 64px;
+  gap: var(--space-3);
+  height: 44px;
   padding: 0 var(--space-6);
   border-bottom: 1px solid var(--divider);
 }
 
+/* Three groups by what a section changes: selected keys, the layer, the whole keyboard. A short rule parts them. */
 .section-group {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--space-1);
 }
 
-.group-caption {
-  color: var(--faint);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.section-group [role='tablist'] {
-  display: flex;
-  gap: var(--space-1);
+.section-group + .section-group::before {
+  width: 1px;
+  height: 20px;
+  margin-right: var(--space-2);
+  background: var(--divider);
+  content: '';
 }
 
 .sections button[role='tab'] {
@@ -432,14 +428,20 @@ button.icon {
   background: var(--footer);
 }
 
-/* Room for three lines, always: a long refusal never moves the buttons. */
+/* At most three lines; the footer grows upwards, so a long refusal never moves the buttons. */
 .result {
-  height: calc(3 * 1.45 * 13px);
+  max-height: calc(3 * 1.45 * 13px);
   margin: 0;
   overflow-y: auto;
   color: var(--muted);
   font-size: 13px;
   user-select: text;
+}
+
+.result:empty,
+.actions:empty,
+.inspector-foot:not(:has(> :not(:empty))) {
+  display: none;
 }
 
 .result.ok {

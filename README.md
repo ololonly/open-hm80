@@ -23,7 +23,8 @@ a media, navigation, lighting, layer or screen-page function, or nothing; or bac
 edit that would take the last Fn key off one of layers 1-5, since the Fn layer could then no longer be reached.
 The Keys section also sets key modes per layer: Press/Release, Short/Long (tap/hold), N Rapid fire, Rapid fire and
 Light/Heavy. Layer and Fn keys stay plain keys, and a mode cannot send a layer function. Key modes are verified on
-hardware. The SOCD section sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
+hardware. Press/Release, N Rapid fire and Rapid fire also have a "Random 1–5 ms delay" option (not yet verified
+on hardware). The SOCD section sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
 verified on hardware. The Calibration section shows the calibration table the keyboard sends on every connection (status,
 rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
