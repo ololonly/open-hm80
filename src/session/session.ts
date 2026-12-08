@@ -109,6 +109,30 @@ export interface CalibrationView {
   measured: boolean;
 }
 
+/** Where a screen upload stands: `ScreenState` in src-tauri/src/snapshot.rs. */
+export type ScreenState = 'waiting' | 'sending' | 'done' | 'cancelled' | 'failed' | 'interrupted';
+
+/** The latest screen upload (`ScreenUploadView`). Progress arrives at most about ten times a second. */
+export interface ScreenUpload {
+  state: ScreenState;
+  /** Bytes of the file sent so far, and its length. */
+  sent: number;
+  total: number;
+  /** While running: whole seconds since the keyboard last asked for data. */
+  idleSecs: number | null;
+  error: string | null;
+}
+
+/** A still image for the screen, already scaled to fit: RGBA pixels and the file's extension. */
+export interface ScreenImage {
+  width: number;
+  height: number;
+  rgba: Uint8ClampedArray;
+  /** Only for PNG files, like the reference. */
+  alpha: boolean;
+  ext: string;
+}
+
 /** What the Rust core publishes: `Snapshot` in src-tauri/src/snapshot.rs. */
 interface CoreSnapshot {
   phase: 'disconnected' | 'busy' | 'listening' | 'active';
@@ -140,6 +164,8 @@ interface CoreSnapshot {
   calibrationKeys: number;
   /** Whether the keyboard was told to start calibrating and not yet to stop, in this connection. */
   calibrating: boolean;
+  /** The latest screen upload of this app run; null before the first. */
+  screenUpload: ScreenUpload | null;
   pendingImport: string | null;
   pairedFirmware: FirmwareVersion | null;
 }
@@ -190,6 +216,7 @@ const OFFLINE: CoreSnapshot = {
   calibrationRev: 0,
   calibrationKeys: 0,
   calibrating: false,
+  screenUpload: null,
   pendingImport: null,
   pairedFirmware: null,
 };
@@ -326,6 +353,17 @@ export class Session {
   /** Stop calibrating and save what was measured (`19 00`). @throws Error if refused. */
   async stopCalibration(): Promise<void> {
     await call('stop_calibration');
+  }
+
+  /** Upload a still image to the keyboard's screen. @throws Error if refused (not syncing, calibrating, bad image). */
+  async startScreenUpload(image: ScreenImage): Promise<void> {
+    const { width, height, alpha, ext } = image;
+    await call('start_screen_upload', { width, height, rgba: Array.from(image.rgba), alpha, ext });
+  }
+
+  /** Cancel the running screen upload (`1D 06`). */
+  async cancelScreenUpload(): Promise<void> {
+    await call('cancel_screen_upload');
   }
 
   /** Switch the keyboard to a layer among 0-4. @throws Error if refused (not syncing, the Fn layer). */

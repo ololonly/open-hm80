@@ -6,6 +6,9 @@ use hm80_core::{
     Field, FirmwareVersion, HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError,
     Realtime, CATALOG, COUNT_RANGE, LAYERS, MIN_STABLE_HEARTBEATS, MODES, NKEYS, PROFILE_SIZE, TIME_RANGE,
 };
+use hm80_core::{
+    screen_file, ScreenCommand, ScreenFile, ScreenProblem, ScreenUploadState, SCREEN_HEIGHT, SCREEN_WIDTH,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -864,4 +867,222 @@ fn keys_measured_one_at_a_time_are_reported_once() {
     }
     assert_eq!(host.take_just_calibrated().into_iter().collect::<Vec<_>>(), vec![7, 9]);
     assert!(host.take_just_calibrated().is_empty(), "taken");
+}
+
+fn screen_case(fx: &Value, i: usize) -> (String, u16, u16, bool, Vec<u8>, String) {
+    let case = &fx["screen_files"][i];
+    let size = |j: usize| u16::try_from(case[j].as_u64().expect("a size")).expect("small");
+    (
+        case[0].as_str().expect("a name").to_owned(),
+        size(1),
+        size(2),
+        case[3].as_bool().expect("alpha"),
+        from_hex(case[4].as_str().expect("rgba")),
+        case[5].as_str().expect("file").to_owned(),
+    )
+}
+
+#[test]
+fn screen_files_match_the_reference() {
+    // Header, name cut, checksum and padding from `protocol.py:287-292`; the RGBA to RGB565 step is hand-made in the
+    // generator (the reference does it with Qt, `gui.py:125-134`).
+    let fx = fixtures();
+    let cases = fx["screen_files"].as_array().expect("cases").len();
+    assert_eq!(cases, 6);
+    for i in 0..cases {
+        let (name, width, height, alpha, rgba, file) = screen_case(&fx, i);
+        let built = screen_file(&name, width, height, alpha, &rgba).expect("valid");
+        assert_eq!(to_hex(&built), file, "{name} {width}x{height} alpha {alpha}");
+        assert_eq!(built.len() % 256, 0);
+    }
+    // The 19-byte cut counts bytes, so a UTF-8 name can be cut inside a character, like the reference.
+    let (name, ..) = screen_case(&fx, 4);
+    let file = from_hex(&screen_case(&fx, 4).5);
+    assert_eq!(&file[4..23], &name.as_bytes()[..19]);
+    assert_eq!(file[23], 0);
+    // A full-screen PNG pads 41 + 240·135·3 bytes like `pad256`.
+    let full = screen_file("user.png", SCREEN_WIDTH, SCREEN_HEIGHT, true, &vec![0; 240 * 135 * 4]).expect("valid");
+    let padded = &fx["screen_pad256"].as_array().expect("pairs")[5];
+    assert_eq!(padded[0].as_u64(), Some(41 + 240 * 135 * 3));
+    assert_eq!(Some(full.len() as u64), padded[1].as_u64());
+}
+
+#[test]
+fn screen_files_are_validated() {
+    let ok = |w: u16, h: u16| vec![0; usize::from(w) * usize::from(h) * 4];
+    assert_eq!(screen_file("a", 0, 1, false, &[]), Err(ScreenProblem::Width(0)));
+    assert_eq!(screen_file("a", 241, 1, false, &ok(241, 1)), Err(ScreenProblem::Width(241)));
+    assert_eq!(screen_file("a", 1, 0, false, &[]), Err(ScreenProblem::Height(0)));
+    assert_eq!(screen_file("a", 1, 136, false, &ok(1, 136)), Err(ScreenProblem::Height(136)));
+    assert_eq!(screen_file("a", 2, 2, false, &ok(2, 1)), Err(ScreenProblem::PixelBuffer { expected: 16, actual: 8 }));
+    assert_eq!(screen_file("", 1, 1, false, &ok(1, 1)), Err(ScreenProblem::Name));
+    assert_eq!(screen_file("a\0b", 1, 1, false, &ok(1, 1)), Err(ScreenProblem::Name));
+    assert!(screen_file("a", 240, 135, true, &ok(240, 135)).is_ok());
+}
+
+#[test]
+fn still_images_are_named_and_announced_like_the_reference() {
+    // `gui.py:101-104, 120, 136-138`: `user.<ext>` with jpeg as jpg, alpha for PNG only, and
+    // `announce = pad256(41 + w*h*frames*(3 if gif/png else 2))`. For one frame that is the file's own length.
+    let rgba = vec![7; 3 * 5 * 4];
+    for (ext, name, alpha, per_pixel) in [
+        ("png", "user.png", true, 3u32),
+        ("PNG", "user.png", true, 3),
+        ("jpg", "user.jpg", false, 2),
+        ("jpeg", "user.jpg", false, 2),
+        ("bmp", "user.bmp", false, 2),
+    ] {
+        let file = ScreenFile::still(ext, 3, 5, alpha, &rgba).expect("supported");
+        assert_eq!(file.bytes(), screen_file(name, 3, 5, alpha, &rgba).expect("valid"), "{ext}");
+        let announce = (41 + 3 * 5 * per_pixel).div_ceil(256) * 256;
+        assert_eq!(file.announce(), announce, "{ext}");
+        assert_eq!(Ok(file.announce()), u32::try_from(file.bytes().len()), "{ext}");
+    }
+    assert_eq!(ScreenFile::still("gif", 3, 5, false, &rgba), Err(ScreenProblem::Animated));
+    assert_eq!(ScreenFile::still("tiff", 3, 5, false, &rgba), Err(ScreenProblem::Format("tiff".into())));
+    assert_eq!(ScreenFile::still("png", 3, 5, false, &rgba), Err(ScreenProblem::Alpha));
+    assert_eq!(ScreenFile::still("bmp", 3, 5, true, &rgba), Err(ScreenProblem::Alpha));
+    assert_eq!(
+        ScreenFile::still("bmp", 3, 4, false, &rgba),
+        Err(ScreenProblem::PixelBuffer { expected: 48, actual: 60 })
+    );
+}
+
+/// The fixture's 2×2 PNG: 256 bytes after padding.
+fn small_png(fx: &Value) -> ScreenFile {
+    let (_, width, height, alpha, rgba, _) = screen_case(fx, 3);
+    ScreenFile::still("png", width, height, alpha, &rgba).expect("valid")
+}
+
+fn screen_request(body: &[u8]) -> Packet {
+    pkt(&[&[cmd::SCREEN], body].concat())
+}
+
+fn chunk_request(offset: u32, length: u8) -> Packet {
+    let mut body = vec![0x03];
+    body.extend(offset.to_le_bytes());
+    body.push(length);
+    screen_request(&body)
+}
+
+#[test]
+fn a_screen_upload_matches_the_reference_exchange() {
+    // Ready, then chunk requests (one asking for 30 bytes, clamped to 24; the last one short), then file done.
+    let fx = fixtures();
+    let mut host = active_host(factory(), [2, 5, 9]);
+    assert_eq!(host.screen_upload(), None);
+    let start = host.screen_packet(ScreenCommand::Start(small_png(&fx))).expect("active");
+    assert_eq!(start, packet(&fx, "screen_start"));
+    assert_eq!(host.screen_upload().map(|p| (p.state, p.sent, p.total)), Some((ScreenUploadState::Waiting, 0, 256)));
+    let exchange = fx["screen_exchange"].as_array().expect("steps");
+    assert_eq!(exchange.len(), 5);
+    for step in exchange {
+        let request: Packet = from_hex(step[0].as_str().expect("hex")).try_into().expect("one packet");
+        let replies = step[1].as_array().expect("replies");
+        assert_eq!(replies.len(), 1);
+        let reply: Packet = from_hex(replies[0].as_str().expect("hex")).try_into().expect("one packet");
+        assert_eq!(host.handle(&request), Some(reply), "reply to {}", step[0]);
+    }
+    let done = host.screen_upload().expect("kept");
+    assert_eq!((done.state, done.sent, done.total, done.requests), (ScreenUploadState::Done, 256, 256, 3));
+    assert!(!done.state.running());
+    assert_eq!(host.handle(&chunk_request(0, 24)), None, "nothing after the end");
+    assert_eq!(host.handle(&screen_request(&[0x05])), None);
+}
+
+#[test]
+fn screen_packets_are_built_only_while_active_and_one_upload_at_a_time() {
+    let fx = fixtures();
+    let mut listening = Host::new();
+    assert_eq!(listening.screen_packet(ScreenCommand::Start(small_png(&fx))), None, "listen mode");
+    assert_eq!(listening.screen_packet(ScreenCommand::Cancel), None);
+    assert_eq!(listening.handle(&screen_request(&[0x01])), None);
+
+    let mut host = active_host(factory(), [2, 5, 9]);
+    assert_eq!(host.handle(&screen_request(&[0x01])), None, "0x1D is ignored without an upload");
+    assert_eq!(host.handle(&chunk_request(0, 24)), None);
+    assert_eq!(host.screen_packet(ScreenCommand::Cancel), None, "nothing to cancel");
+    assert!(host.screen_packet(ScreenCommand::Start(small_png(&fx))).is_some());
+    assert_eq!(host.screen_packet(ScreenCommand::Start(small_png(&fx))), None, "one upload at a time");
+    assert_eq!(host.screen_packet(ScreenCommand::Cancel), Some(packet(&fx, "screen_cancel")));
+    assert_eq!(host.screen_upload().map(|p| p.state), Some(ScreenUploadState::Cancelled));
+    assert_eq!(host.screen_packet(ScreenCommand::Cancel), None, "cancelled once");
+    assert_eq!(host.handle(&screen_request(&[0x01])), None, "a cancelled upload answers nothing");
+    assert!(host.screen_packet(ScreenCommand::Start(small_png(&fx))).is_some(), "a new upload after a cancel");
+
+    host.deactivate();
+    assert_eq!(host.screen_upload(), None, "deactivating ends the upload");
+    assert_eq!(host.handle(&screen_request(&[0x01])), None);
+    assert_eq!(host.screen_packet(ScreenCommand::Cancel), None);
+}
+
+#[test]
+fn out_of_range_chunk_requests_end_the_upload_with_a_cancel() {
+    let fx = fixtures();
+    let cancel = packet(&fx, "screen_cancel");
+    let header = |host: &mut Host| host.handle(&screen_request(&[0x01])).expect("the header");
+    let cases: [(&str, bool, u32, u8); 5] = [
+        ("past the end", true, 250, 16),
+        ("clamped, still past the end", true, 240, 30),
+        ("far past the end", true, u32::MAX, 24),
+        ("empty", true, 0, 0),
+        ("before the header", false, 0, 24),
+    ];
+    for (what, after_header, offset, length) in cases {
+        let mut host = active_host(factory(), [2, 5, 9]);
+        host.screen_packet(ScreenCommand::Start(small_png(&fx))).expect("active");
+        if after_header {
+            header(&mut host);
+        }
+        assert_eq!(host.handle(&chunk_request(offset, length)), Some(cancel), "{what}");
+        let progress = host.screen_upload().expect("kept");
+        assert_eq!(progress.state, ScreenUploadState::Failed { offset, length }, "{what}");
+        assert_eq!(progress.sent, 0, "{what}: no data went out");
+        assert_eq!(host.handle(&chunk_request(0, 24)), None, "{what}: nothing more is answered");
+    }
+    // The last full chunk inside the file is fine.
+    let mut host = active_host(factory(), [2, 5, 9]);
+    host.screen_packet(ScreenCommand::Start(small_png(&fx))).expect("active");
+    header(&mut host);
+    let reply = host.handle(&chunk_request(232, 24)).expect("in range");
+    assert_eq!(&reply[..7], &[cmd::SCREEN, 0x04, 232, 0, 0, 0, 24]);
+    assert_eq!(host.screen_upload().map(|p| (p.state, p.sent)), Some((ScreenUploadState::Sending, 256)));
+}
+
+#[test]
+fn a_firmware_request_during_an_upload_still_halts_and_drops_it() {
+    let fx = fixtures();
+    for stop in [pkt(&[cmd::FIRMWARE_REQUEST]), pkt(&[cmd::FIRMWARE_CHUNK, 0, 0, 0, 0, 25]), heartbeat([2, 5, 8])] {
+        let mut host = active_host(factory(), [2, 5, 9]);
+        host.screen_packet(ScreenCommand::Start(small_png(&fx))).expect("active");
+        host.handle(&screen_request(&[0x01])).expect("the header");
+        assert_eq!(host.handle(&stop), None);
+        assert!(host.halt().is_some(), "{:02x} halts", stop[0]);
+        assert_eq!(host.mode(), Mode::Listen);
+        assert_eq!(host.screen_upload(), None, "the upload is dropped");
+        assert_eq!(host.handle(&chunk_request(0, 24)), None);
+        assert_eq!(host.handle(&screen_request(&[0x05])), None);
+        assert_eq!(host.screen_packet(ScreenCommand::Cancel), None, "a halted host sends nothing");
+        assert_eq!(host.screen_packet(ScreenCommand::Start(small_png(&fx))), None);
+        assert_eq!(host.handle(&heartbeat([2, 5, 9])), None);
+    }
+}
+
+#[test]
+fn the_hello_is_the_same_during_a_screen_upload() {
+    let fx = fixtures();
+    let p = factory();
+    let mut host = active_host(p.clone(), [2, 5, 9]);
+    let mut body = vec![cmd::HEARTBEAT, 2, 5, 9];
+    body.extend(p.crcs().iter().flat_map(|crc| crc.to_le_bytes()));
+    body.push(0);
+    let hello = pkt(&body);
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "before");
+    host.screen_packet(ScreenCommand::Start(small_png(&fx))).expect("active");
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "waiting");
+    host.handle(&screen_request(&[0x01])).expect("the header");
+    host.handle(&chunk_request(0, 24)).expect("a chunk");
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "sending");
+    host.handle(&screen_request(&[0x05])).expect("the end");
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "after");
 }

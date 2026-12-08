@@ -124,6 +124,48 @@ fx.update({
     'binding_pull_replies': [bound_host.feed(ref.pkt(bytes([0x18, l, k])))[0].hex() for l, k, _ in binding_edits],
     'parse_layer_modes': [m for m in range(256) if parses_with_mode(m)],
 })
+# Screen files (protocol.py:280-292). The reference's screen_file takes RGB565 pixels; its RGBA conversion lives in
+# gui.py (Qt's Format_RGB16, gui.py:125-134), so the conversion below is hand-made: the top bits of each channel,
+# little-endian, then the alpha byte when there is one.
+def rgb565(rgba, alpha):
+    out = bytearray()
+    for i in range(0, len(rgba), 4):
+        r, g, b, a = rgba[i:i + 4]
+        out += struct.pack('<H', (r >> 3) << 11 | (g >> 2) << 5 | b >> 3)
+        if alpha:
+            out.append(a)
+    return bytes(out)
+
+
+screen_cases = [
+    ('user.bmp', 1, 1, False, bytes((0xff, 0x80, 0x01, 0xff))),
+    ('user.png', 1, 1, True, bytes((0x12, 0x34, 0x56, 0x78))),
+    ('user.jpg', 2, 2, False, bytes(range(16))),
+    ('user.png', 2, 2, True, bytes(range(200, 216))),
+    ('картинка-с-длинным-именем.png', 2, 1, False, bytes((1, 2, 3, 4, 250, 251, 252, 253))),
+    ('a-name-that-is-longer-than-nineteen-bytes', 1, 1, False, bytes(4)),
+]
+screen_files = [ref.screen_file(name, w, h, 1, 0, alpha, rgb565(rgba, alpha)) for name, w, h, alpha, rgba in screen_cases]
+
+# A scripted upload of the 2x2 PNG file (256 bytes after padding) through the reference Host (protocol.py:429-452).
+screen_host = ref.Host(p)
+screen_data = screen_files[3]
+screen_start = screen_host.start_screen_upload(screen_data, ref.pad256(41 + 2 * 2 * 3))
+screen_exchange = []
+for request in (b'', b'' + struct.pack('<IB', 0, 30), b'' + struct.pack('<IB', 24, 24),
+                b'' + struct.pack('<IB', 240, 16), b''):
+    packet = ref.pkt(request)
+    screen_exchange.append([packet.hex(), [x.hex() for x in screen_host.feed(packet)]])
+screen_cancel_host = ref.Host(p)
+screen_cancel_host.start_screen_upload(screen_data, 256)
+fx.update({
+    'screen_files': [[name, w, h, alpha, rgba.hex(), data.hex()]
+                     for (name, w, h, alpha, rgba), data in zip(screen_cases, screen_files)],
+    'screen_pad256': [[n, ref.pad256(n)] for n in (0, 1, 255, 256, 257, 41 + 240 * 135 * 3)],
+    'screen_start': screen_start.hex(),
+    'screen_exchange': screen_exchange,
+    'screen_cancel': screen_cancel_host.cancel_screen_upload().hex(),
+})
 with open('tests/fixtures.json', 'w', encoding='utf-8') as f:
     json.dump(fx, f, indent=1, ensure_ascii=False)
 print('ok', fx['size'], fx['crcs'], fx['names'], fx['fields_0_47'], fx['lighting'], fx['globals'])

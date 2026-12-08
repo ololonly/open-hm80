@@ -103,10 +103,52 @@ pub struct Snapshot {
     pub calibration_keys: usize,
     /// Whether the keyboard was told to start calibrating and not yet to stop, in this connection.
     pub calibrating: bool,
+    /// The latest screen upload of this app run, `None` before the first. Progress is throttled.
+    pub screen_upload: Option<ScreenUploadView>,
     /// Name of the imported file waiting for confirmation.
     pub pending_import: Option<String>,
     /// The firmware version the pairing was confirmed for.
     pub paired_firmware: Option<[u8; 3]>,
+}
+
+/// Where a screen upload stands. Mirrors `ScreenState` in `src/session/session.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenState {
+    /// Announced; the keyboard erases its stored image, then asks for the file.
+    Waiting,
+    /// The keyboard pulls the file.
+    Sending,
+    /// The keyboard has the whole file.
+    Done,
+    /// The user cancelled it.
+    Cancelled,
+    /// The keyboard asked for something outside the file; the app cancelled it.
+    Failed,
+    /// The keyboard disconnected or the app stopped answering it.
+    Interrupted,
+}
+
+impl ScreenState {
+    /// Whether the upload still runs.
+    #[must_use]
+    pub fn running(self) -> bool {
+        matches!(self, Self::Waiting | Self::Sending)
+    }
+}
+
+/// A screen upload for the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenUploadView {
+    pub state: ScreenState,
+    /// Bytes of the file sent so far, and its length.
+    pub sent: usize,
+    pub total: usize,
+    /// While running: whole seconds since the keyboard last asked for a chunk (or since the upload started).
+    pub idle_secs: Option<u64>,
+    /// Why it failed.
+    pub error: Option<String>,
 }
 
 /// Calibration of one key as the keyboard reported it. `status`: 2 ok, 1 failed, 0 never calibrated.

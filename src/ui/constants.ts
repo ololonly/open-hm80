@@ -20,3 +20,7 @@ export const ACTUATION_PRESETS = [
   { name: 'Fast', init: 0, press: 20, release: 20 },
   { name: 'Normal', init: 0, press: 200, release: 200 },
 ] as const;
+
+/** The keyboard's screen in pixels (`SCREEN_WIDTH`, `SCREEN_HEIGHT` in crates/hm80-core). */
+export const SCREEN_WIDTH = 240;
+export const SCREEN_HEIGHT = 135;

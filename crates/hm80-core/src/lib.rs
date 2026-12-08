@@ -25,6 +25,7 @@ mod globals;
 mod host;
 mod packet;
 mod profile;
+mod screen;
 
 pub use binding::{
     Action, ActionGroup, BindingProblem, KeyBinding, KeyMode, ModeSpec, CATALOG, COUNT_RANGE, MODES, TIME_RANGE,
@@ -40,3 +41,7 @@ pub use host::{
 };
 pub use packet::{checksum, pkt, Packet, PacketReader};
 pub use profile::{Actuation, ActuationProblem, Field, Profile, ProfileError};
+pub use screen::{
+    screen_file, ScreenCommand, ScreenFile, ScreenProblem, ScreenProgress, ScreenUploadState, SCREEN_CHUNK_MAX,
+    SCREEN_HEIGHT, SCREEN_WIDTH,
+};

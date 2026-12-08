@@ -96,3 +96,15 @@ export const calibrationKind = (entry: CalibrationView | null | undefined, calib
   if (calibrating) return !entry?.measured ? 'waiting' : entry.status === 2 ? 'measured' : 'failed';
   return !entry ? 'none' : entry.status === 2 ? 'ok' : entry.status === 1 ? 'failed' : entry.status === 0 ? 'never' : 'unknown';
 };
+
+/**
+ * The size an image is sent at: unchanged if it fits the screen, else scaled down keeping its aspect ratio, the way
+ * the reference does it with Qt's `QSize::scaled(240, 135, KeepAspectRatio)` (`gui.py:117-119`), never below 1 pixel.
+ */
+export function fitScreen(width: number, height: number, screenW: number, screenH: number): [number, number] {
+  if (width <= screenW && height <= screenH) return [width, height];
+  const byHeight = Math.floor((screenH * width) / height);
+  return byHeight <= screenW
+    ? [Math.max(1, byHeight), screenH]
+    : [screenW, Math.max(1, Math.floor((screenW * height) / width))];
+}

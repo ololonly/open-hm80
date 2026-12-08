@@ -7,13 +7,30 @@
 use hm80_core::{
     Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, CalibrationCommand, CalibrationEntry,
     Field, FirmwareVersion, GlobalEdit, GlobalsProblem, Host, Identity, KeyBinding, KeyMode, Mode, Profile,
-    ProfileError, AUTO_OFF_MAX, COUNT_RANGE, LAYERS, LIGHTING_SIZE, NKEYS, TIME_RANGE,
+    ProfileError, ScreenCommand, ScreenFile, ScreenUploadState, AUTO_OFF_MAX, COUNT_RANGE, LAYERS, LIGHTING_SIZE,
+    NKEYS, TIME_RANGE,
 };
 use hm80_serial::Outgoing;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
-use crate::snapshot::{CalibrationView, ProfileStatus, Snapshot};
+use crate::snapshot::{CalibrationView, ProfileStatus, ScreenState, ScreenUploadView, Snapshot};
+
+/// The keyboard may ask for hundreds of chunks a second; the window hears about progress at most this often.
+const SCREEN_PROGRESS_PERIOD: Duration = Duration::from_millis(100);
+
+/// The app's view of the latest screen upload.
+#[derive(Debug)]
+struct ScreenJob {
+    state: ScreenState,
+    sent: usize,
+    total: usize,
+    requests: u64,
+    /// When the keyboard last asked for a chunk, or when the upload was queued.
+    last_request: Instant,
+    error: Option<String>,
+}
 use crate::store::{Loaded, Pairing, Store};
 
 /// Why the app keeps listening and needs the user. Serialized as `{ "kind": "not-paired", ... }`.
@@ -118,6 +135,12 @@ pub struct Core {
     /// A calibration command for the next turn, and whether the last turn handed one to the port.
     calibration_command: Option<CalibrationCommand>,
     calibration_in_flight: bool,
+    /// The latest screen upload of this app run, a start or cancel for the next turn, whether the last turn handed
+    /// one to the port, and the progress last published with when it was published.
+    screen: Option<ScreenJob>,
+    screen_command: Option<ScreenCommand>,
+    screen_in_flight: bool,
+    screen_shown: Option<(Instant, ScreenUploadView)>,
     link: Option<Link>,
     attention: Option<Attention>,
     /// The last failure to save what the keyboard reported.
@@ -128,6 +151,8 @@ pub struct Core {
     snapshot: Snapshot,
     sent: Option<Snapshot>,
 }
+
+const SCREEN_BUSY: &str = "Wait for the screen upload to finish, or cancel it, first.";
 
 fn save_failed(e: &std::io::Error) -> String {
     format!("Could not save to the app's data folder: {e}.")
@@ -219,6 +244,10 @@ impl Core {
             measured: BTreeSet::new(),
             calibration_command: None,
             calibration_in_flight: false,
+            screen: None,
+            screen_command: None,
+            screen_in_flight: false,
+            screen_shown: None,
             link: None,
             attention: None,
             problem: None,
@@ -236,6 +265,7 @@ impl Core {
         self.attention = None;
         // serve() writes a turn's packets before the next read, so what the last turn handed over is written now.
         self.calibration_in_flight = false;
+        self.screen_in_flight = false;
         if host.calibration() != &self.calibration {
             self.calibration.clone_from(host.calibration());
             self.calibration_rev += 1;
@@ -278,6 +308,9 @@ impl Core {
             self.globals.clear();
             out.calibration = self.calibration_command.take();
             self.calibration_in_flight = out.calibration.is_some();
+            self.follow_screen(host);
+            out.screen = self.screen_command.take();
+            self.screen_in_flight = out.screen.is_some();
             // After the queue, so a change made here is not undone by the keyboard's older report.
             self.problem = self.adopt(host).err();
         } else {
@@ -285,6 +318,7 @@ impl Core {
             self.globals.clear();
             // Halted: nothing can be sent any more, and the keyboard drops an unsaved run when it is unplugged.
             self.end_calibration();
+            self.interrupt_screen();
         }
         self.link = Some(Link {
             firmware: host.identity().map(|id| id.firmware),
@@ -305,8 +339,136 @@ impl Core {
         }
         // The keyboard discards a run that was not stopped before the connection ended.
         self.end_calibration();
+        self.interrupt_screen();
         self.lighting = [None; LAYERS];
         self.globals.clear();
+    }
+
+    /// The connection stopped answering (unplugged or halted) while an upload ran: nothing more can be sent for it.
+    fn interrupt_screen(&mut self) {
+        if let Some(job) = self.screen.as_mut().filter(|job| job.state.running()) {
+            job.state = ScreenState::Interrupted;
+        }
+        self.screen_command = None;
+        self.screen_in_flight = false;
+    }
+
+    /// Fold the host's upload progress into the job, once the start was handed over.
+    fn follow_screen(&mut self, host: &Host) {
+        if matches!(self.screen_command, Some(ScreenCommand::Start(_))) {
+            return;
+        }
+        let Some(job) = self.screen.as_mut().filter(|job| job.state.running()) else { return };
+        let Some(progress) = host.screen_upload() else {
+            // The host refused the start or ended the session: the upload is not going on.
+            job.state = ScreenState::Interrupted;
+            return;
+        };
+        if progress.requests != job.requests {
+            job.requests = progress.requests;
+            job.last_request = Instant::now();
+        }
+        (job.sent, job.total) = (progress.sent, progress.total);
+        job.state = match progress.state {
+            ScreenUploadState::Waiting => ScreenState::Waiting,
+            ScreenUploadState::Sending => ScreenState::Sending,
+            ScreenUploadState::Done => ScreenState::Done,
+            ScreenUploadState::Cancelled => ScreenState::Cancelled,
+            ScreenUploadState::Failed { offset, length } => {
+                job.error = Some(format!(
+                    "The keyboard asked for {length} byte(s) at offset {offset}, outside the image. The app cancelled \
+                     the upload instead of sending them."
+                ));
+                ScreenState::Failed
+            }
+        };
+    }
+
+    /// Whether a screen upload runs (queued, announced or sending).
+    #[must_use]
+    pub fn screen_running(&self) -> bool {
+        self.screen.as_ref().is_some_and(|job| job.state.running())
+    }
+
+    /// Upload a still image to the keyboard's screen. `rgba` is `width × height` pixels, already scaled to fit the
+    /// screen; `ext` is the file's extension, which decides the name and whether `alpha` is allowed.
+    ///
+    /// # Errors
+    /// If not syncing, calibrating, another upload runs or is still being cancelled, or the image is refused.
+    pub fn start_screen_upload(
+        &mut self,
+        width: u16,
+        height: u16,
+        rgba: &[u8],
+        alpha: bool,
+        ext: &str,
+    ) -> Result<(), String> {
+        self.require_live()?;
+        if self.calibrating {
+            return Err("Stop calibration first.".into());
+        }
+        if self.screen_running() {
+            return Err("An upload is already running.".into());
+        }
+        if self.screen_command.is_some() {
+            return Err("The previous upload is still being cancelled. Try again in a moment.".into());
+        }
+        let file = ScreenFile::still(ext, width, height, alpha, rgba).map_err(|e| {
+            let mut text = e.to_string();
+            text[..1].make_ascii_uppercase();
+            format!("{text}.")
+        })?;
+        self.screen = Some(ScreenJob {
+            state: ScreenState::Waiting,
+            sent: 0,
+            total: file.bytes().len(),
+            requests: 0,
+            last_request: Instant::now(),
+            error: None,
+        });
+        self.screen_command = Some(ScreenCommand::Start(file));
+        Ok(())
+    }
+
+    /// Cancel the running upload (`1D 06`). Does nothing unless one runs; a start that never reached the port is
+    /// simply dropped.
+    pub fn cancel_screen_upload(&mut self) {
+        let Some(job) = self.screen.as_mut().filter(|job| job.state.running()) else { return };
+        job.state = ScreenState::Cancelled;
+        self.screen_command = match self.screen_command.take() {
+            Some(ScreenCommand::Start(_)) => None,
+            _ => Some(ScreenCommand::Cancel),
+        };
+    }
+
+    /// Whether a screen command is queued or was handed to the port and may not be written yet.
+    #[must_use]
+    pub fn screen_unsent(&self) -> bool {
+        self.screen_command.is_some() || self.screen_in_flight
+    }
+
+    /// The upload as the window sees it at `now`: changes of state at once, progress at most every
+    /// [`SCREEN_PROGRESS_PERIOD`].
+    fn screen_view(&mut self, now: Instant) -> Option<ScreenUploadView> {
+        let job = self.screen.as_ref()?;
+        let view = ScreenUploadView {
+            state: job.state,
+            sent: job.sent,
+            total: job.total,
+            idle_secs: job.state.running().then(|| now.saturating_duration_since(job.last_request).as_secs()),
+            error: job.error.clone(),
+        };
+        match &self.screen_shown {
+            Some((at, shown))
+                if shown.state == view.state && now.saturating_duration_since(*at) < SCREEN_PROGRESS_PERIOD =>
+            {
+                Some(shown.clone())
+            }
+            _ => {
+                self.screen_shown = Some((now, view.clone()));
+                Some(view)
+            }
+        }
     }
 
     fn end_calibration(&mut self) {
@@ -327,6 +489,9 @@ impl Core {
         self.require_live()?;
         if self.calibrating {
             return Ok(());
+        }
+        if self.screen_running() {
+            return Err(SCREEN_BUSY.into());
         }
         self.calibrating = true;
         self.measured.clear();
@@ -426,6 +591,9 @@ impl Core {
         if current.is_broken() {
             return Err(format!("Firmware {current} is reported broken. Pairing is refused."));
         }
+        if self.screen_running() {
+            return Err(SCREEN_BUSY.into());
+        }
         if current.0 != firmware {
             return Err(format!(
                 "The keyboard now reports firmware {current}, not {}. Read the notice again and confirm.",
@@ -495,6 +663,10 @@ impl Core {
         // What the keyboard does with other writes while it measures keys is unknown.
         if self.calibrating {
             return Err("Stop calibration first.".into());
+        }
+        // The same for a screen upload, which writes into the keyboard's storage.
+        if self.screen_running() {
+            return Err(SCREEN_BUSY.into());
         }
         let Loaded::Ok(current) = &self.profile else { return Err("There is no stored profile.".into()) };
         let mut draft = current.clone();
@@ -649,6 +821,7 @@ impl Core {
         snapshot.calibration_rev = self.calibration_rev;
         snapshot.calibration_keys = self.calibration.len();
         snapshot.calibrating = self.calibrating;
+        snapshot.screen_upload = self.screen_view(Instant::now());
         snapshot.pending_import = self.pending.as_ref().map(|p| p.name.clone());
         snapshot.paired_firmware = self.pairing.map(|p| p.firmware);
         if let Some(problem) = &self.problem {
@@ -1148,7 +1321,7 @@ mod tests {
         assert!(core.set_global(GlobalEdit::AutoOff(61)).unwrap_err().contains("60 min"));
 
         let out = core.turn(&mut host);
-        assert_eq!(out, Outgoing { lighting: true, globals: true, calibration: None });
+        assert_eq!(out, Outgoing { lighting: true, globals: true, ..Outgoing::default() });
         assert_eq!(host.lighting()[2], Some([0x93, 10, 200, 128, 60]));
         assert_eq!(host.globals(), Some(&globals));
         let stored = Store::new(dir).load_profile();
@@ -1402,5 +1575,156 @@ mod tests {
         assert_eq!(core.turn(&mut host).calibration, None, "a halted host sends nothing");
         assert!(!core.publish(Snapshot::default()).expect("first").calibrating);
         assert!(!core.calibration_unsent());
+    }
+    /// One turn, then what `serve` would write for the screen after it.
+    fn screen_turn(core: &mut Core, host: &mut Host) -> Option<Packet> {
+        core.turn(host).screen.and_then(|command| host.screen_packet(command))
+    }
+
+    fn screen_packet(body: &[u8]) -> Packet {
+        pkt(&[&[cmd::SCREEN], body].concat())
+    }
+
+    const PIXELS: [u8; 16] = [0x40; 16];
+
+    #[test]
+    fn a_screen_upload_runs_only_while_live_and_locks_other_settings() {
+        let (mut core, _) = core("screen-refused");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("syncs"), "listening");
+
+        let (mut core, mut host, _) = active_core("screen");
+        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "gif").unwrap_err().contains("GIF"));
+        assert!(core.start_screen_upload(2, 2, &PIXELS, true, "bmp").unwrap_err().contains("PNG"));
+        assert!(core.start_screen_upload(241, 1, &[0; 964], false, "bmp").is_err());
+        core.start_calibration().expect("live");
+        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("Stop calibration"));
+        core.stop_calibration().expect("live");
+        core.turn(&mut host);
+
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        assert!(core.screen_running());
+        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("already"));
+        assert!(core.start_calibration().unwrap_err().contains("screen upload"));
+        assert!(core.set_global(GlobalEdit::LightsOn(false)).unwrap_err().contains("screen upload"));
+        assert!(core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).is_err());
+        assert!(core.confirm_pairing(FW.0).unwrap_err().contains("screen upload"));
+        let start = screen_turn(&mut core, &mut host).expect("the start");
+        assert_eq!(&start[..6], &[cmd::SCREEN, 0x02, 0, 1, 0, 0], "256 bytes announced");
+        assert!(core.screen_unsent(), "handed over, written before the next turn");
+        assert_eq!(screen_turn(&mut core, &mut host), None, "sent once");
+        assert!(!core.screen_unsent());
+
+        // The keyboard is ready, pulls the file in chunks and says it is done; the host answers each request.
+        assert_eq!(host.handle(&screen_packet(&[0x01])).map(|p| p[1]), Some(0x03));
+        core.turn(&mut host);
+        let view = core.publish(Snapshot::default()).and_then(|s| s.screen_upload).expect("an upload");
+        assert_eq!((view.state, view.sent, view.total, view.idle_secs), (ScreenState::Sending, 0, 256, Some(0)));
+        for offset in (0..256).step_by(24) {
+            let n = u8::try_from((256 - offset).min(24)).expect("small");
+            let offset = u8::try_from(offset).expect("small");
+            assert_eq!(host.handle(&screen_packet(&[0x03, offset, 0, 0, 0, n])).map(|p| p[1]), Some(0x04));
+        }
+        assert_eq!(host.handle(&screen_packet(&[0x05])).map(|p| p[1]), Some(0x07));
+        core.turn(&mut host);
+        assert!(!core.screen_running());
+        let view = core.publish(Snapshot::default()).and_then(|s| s.screen_upload).expect("an upload");
+        assert_eq!((view.state, view.sent, view.idle_secs), (ScreenState::Done, 256, None));
+        core.set_global(GlobalEdit::LightsOn(false)).expect("unlocked after the upload");
+    }
+
+    #[test]
+    fn a_screen_upload_can_be_cancelled_and_started_again() {
+        let (mut core, mut host, _) = active_core("screen-cancel");
+        // A start that never reached the port is simply dropped.
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.cancel_screen_upload();
+        assert_eq!(screen_turn(&mut core, &mut host), None);
+        assert!(!core.screen_unsent());
+        assert_eq!(host.screen_upload(), None);
+
+        core.start_screen_upload(2, 2, &PIXELS, false, "jpeg").expect("live");
+        screen_turn(&mut core, &mut host).expect("the start");
+        host.handle(&screen_packet(&[0x01])).expect("the header");
+        core.cancel_screen_upload();
+        assert!(!core.screen_running());
+        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("being cancelled"));
+        assert_eq!(screen_turn(&mut core, &mut host), Some(screen_packet(&[0x06])));
+        assert_eq!(screen_turn(&mut core, &mut host), None, "sent once");
+        core.cancel_screen_upload();
+        assert_eq!(screen_turn(&mut core, &mut host), None, "nothing to cancel");
+        assert_eq!(
+            core.publish(Snapshot::default()).and_then(|s| s.screen_upload).map(|v| v.state),
+            Some(ScreenState::Cancelled)
+        );
+
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("a new upload");
+        assert_eq!(screen_turn(&mut core, &mut host).map(|p| p[1]), Some(0x02));
+    }
+
+    #[test]
+    fn a_disconnect_or_a_halt_interrupts_a_screen_upload() {
+        let (mut core, mut host, _) = active_core("screen-disconnect");
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        screen_turn(&mut core, &mut host).expect("the start");
+        core.disconnected();
+        assert!(!core.screen_running());
+        assert!(!core.screen_unsent());
+        let view = core.publish(Snapshot::default()).and_then(|s| s.screen_upload).expect("kept");
+        assert_eq!(view.state, ScreenState::Interrupted);
+
+        let (mut core, mut host, _) = active_core("screen-halt");
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        screen_turn(&mut core, &mut host).expect("the start");
+        core.cancel_screen_upload();
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err();
+        host.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
+        assert_eq!(screen_turn(&mut core, &mut host), None, "a halted host sends nothing, not even the cancel");
+        assert!(!core.screen_unsent());
+
+        let (mut core, mut host, _) = active_core("screen-halt-running");
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        screen_turn(&mut core, &mut host).expect("the start");
+        host.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
+        core.turn(&mut host);
+        assert_eq!(
+            core.publish(Snapshot::default()).and_then(|s| s.screen_upload).map(|v| v.state),
+            Some(ScreenState::Interrupted)
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_request_fails_the_upload() {
+        let (mut core, mut host, _) = active_core("screen-failed");
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        screen_turn(&mut core, &mut host).expect("the start");
+        host.handle(&screen_packet(&[0x01])).expect("the header");
+        assert_eq!(host.handle(&screen_packet(&[0x03, 0, 1, 0, 0, 24])), Some(screen_packet(&[0x06])));
+        core.turn(&mut host);
+        let view = core.publish(Snapshot::default()).and_then(|s| s.screen_upload).expect("kept");
+        assert_eq!(view.state, ScreenState::Failed);
+        assert!(view.error.expect("a reason").contains("offset 256"));
+        assert!(!core.screen_running());
+    }
+
+    #[test]
+    fn screen_progress_is_published_at_most_ten_times_a_second() {
+        let (mut core, mut host, _) = active_core("screen-throttle");
+        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        screen_turn(&mut core, &mut host).expect("the start");
+        host.handle(&screen_packet(&[0x01])).expect("the header");
+        core.turn(&mut host);
+        let t0 = Instant::now();
+        assert_eq!(core.screen_view(t0).map(|v| (v.state, v.sent)), Some((ScreenState::Sending, 0)));
+        host.handle(&screen_packet(&[0x03, 0, 0, 0, 0, 24])).expect("a chunk");
+        core.turn(&mut host);
+        let soon = t0 + Duration::from_millis(50);
+        assert_eq!(core.screen_view(soon).map(|v| v.sent), Some(0), "held back");
+        let later = t0 + SCREEN_PROGRESS_PERIOD;
+        assert_eq!(core.screen_view(later).map(|v| v.sent), Some(24), "then published");
+        core.cancel_screen_upload();
+        let view = core.screen_view(later + Duration::from_millis(1)).expect("an upload");
+        assert_eq!(view.state, ScreenState::Cancelled, "a change of state is published at once");
     }
 }

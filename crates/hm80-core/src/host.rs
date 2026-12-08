@@ -4,6 +4,7 @@ use std::fmt;
 use crate::constants::{cmd, FirmwareVersion, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, MODEL, NKEYS, SLOTS};
 use crate::packet::{array, pkt, Packet};
 use crate::profile::Profile;
+use crate::screen::{ScreenCommand, ScreenProgress, Upload};
 
 /// Heartbeats with the same model and firmware version that must be seen before the host may answer.
 pub const MIN_STABLE_HEARTBEATS: u32 = 3;
@@ -102,11 +103,13 @@ pub enum CalibrationCommand {
     Stop,
 }
 
-/// What an active host needs to answer: the master copy and the version it echoes.
+/// What an active host needs to answer: the master copy and the version it echoes. A screen upload lives here
+/// too, so deactivating or halting ends it with the session.
 #[derive(Debug)]
 struct Session {
     profile: Profile,
     firmware: FirmwareVersion,
+    screen: Option<Upload>,
 }
 
 /// Host side of the HM80 configuration protocol, as a state machine with no I/O: feed it packets from the
@@ -269,7 +272,7 @@ impl Host {
         let Some(Identity { firmware, .. }) = self.identity else {
             return Err(ActivationBlocker::NoHeartbeat);
         };
-        self.session = Some(Session { profile, firmware });
+        self.session = Some(Session { profile, firmware, screen: None });
         Ok(())
     }
 
@@ -341,6 +344,29 @@ impl Host {
         Some(pkt(&[cmd::CALIBRATION, arg]))
     }
 
+    /// Start or cancel a screen upload. `None` unless the host is active (so never while listening or halted); a
+    /// start is also refused while another upload runs, and a cancel sends nothing unless one runs.
+    pub fn screen_packet(&mut self, command: ScreenCommand) -> Option<Packet> {
+        let session = self.session.as_mut()?;
+        match command {
+            ScreenCommand::Start(file) => {
+                if session.screen.as_ref().is_some_and(|u| u.progress().state.running()) {
+                    return None;
+                }
+                let (upload, packet) = Upload::start(file);
+                session.screen = Some(upload);
+                Some(packet)
+            }
+            ScreenCommand::Cancel => session.screen.as_mut()?.cancel(),
+        }
+    }
+
+    /// The screen upload of this session, running or finished; `None` if there was none or the session ended.
+    #[must_use]
+    pub fn screen_upload(&self) -> Option<&ScreenProgress> {
+        self.session.as_ref()?.screen.as_ref().map(Upload::progress)
+    }
+
     /// Process one packet from the keyboard. Returns the packet to write back, always `None` in listen mode.
     pub fn handle(&mut self, p: &Packet) -> Option<Packet> {
         match p[0] {
@@ -378,6 +404,8 @@ impl Host {
                 self.on_calibration(p);
                 None
             }
+            // Ignored unless an upload runs in an active session (`protocol.py:415-416`).
+            cmd::SCREEN => self.session.as_mut()?.screen.as_mut()?.handle(p),
             _ => None,
         }
     }

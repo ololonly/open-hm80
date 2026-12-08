@@ -98,12 +98,12 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Exit, after giving the core thread a short, bounded chance to stop a calibration run. Off the main thread, which
-/// must stay free while waiting.
+/// Exit, after giving the core thread a short, bounded chance to stop a calibration run and cancel a screen upload.
+/// Off the main thread, which must stay free while waiting.
 fn quit(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
-        crate::stop_calibration_within(&app, Duration::from_secs(1));
+        crate::stop_runs_within(&app, Duration::from_secs(1));
         app.exit(0);
     });
 }
