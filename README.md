@@ -21,8 +21,11 @@ The app can: read model / firmware / live key travel, import and export `.hmc` p
 and rapid trigger, per-layer lighting and a few global settings, and remap keys per layer (Keys tab: another key,
 a media, navigation, lighting, layer or screen-page function, or nothing; or back to the default). It refuses any
 edit that would take the last Fn key off one of layers 1-5, since the Fn layer could then no longer be reached.
+The Keys tab also sets key modes per layer: Press/Release, Short/Long (tap/hold), N Rapid fire, Rapid fire and
+Light/Heavy. Layer and Fn keys stay plain keys, and a mode cannot send a layer function. Key modes are not yet
+verified on hardware.
 
-Not ported yet: key modes (tap/hold, rapid fire…), SOCD pairs, screen images, calibration,
+Not ported yet: SOCD pairs, screen images, calibration,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
 
