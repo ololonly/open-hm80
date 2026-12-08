@@ -102,7 +102,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   the window and tray Quit send the cancel first, like the calibration stop; a disconnect or halt marks it interrupted.
   Progress in the snapshot (`screenUpload`) is throttled to about 10 updates a second and carries the seconds since the
   keyboard last asked for data; nothing times out by itself. Hardware-verified with BMP and PNG stills and a cancel
-  midway; an unplug during an upload has not been tried. Animated GIFs are not yet verified on hardware.
+  midway, and with animated GIFs (3 frames and 52 frames, and a cancel midway); an unplug during an upload has not
+  been tried.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in

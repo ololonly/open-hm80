@@ -30,7 +30,7 @@ rest and bottom per key; verified on hardware), and can run a calibration: Start
 bottom, then Stop and save. Running calibration is verified on hardware. The Screen tab uploads a still image (PNG,
 JPG or BMP) or an animated GIF (up to 120 frames, one delay for all), scaled down to fit 240×135, to the keyboard's
 screen, with a preview, the reference driver's time estimate, a progress bar and Cancel; the keyboard erases its stored
-image first. Screen upload of still images is verified on hardware; animated GIFs are not yet verified on hardware.
+image first. Screen upload of still images and animated GIFs is verified on hardware.
 
 Not ported yet: custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
