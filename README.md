@@ -27,7 +27,7 @@ hardware. The SOCD tab sets two SOCD pairs on each of layers 1-3 (while both key
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
 verified on hardware. The Calibration tab shows the calibration table the keyboard sends on every connection (status,
 rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
-bottom, then Stop and save. Running calibration is not verified on hardware yet.
+bottom, then Stop and save. Running calibration is verified on hardware.
 
 Not ported yet: screen images,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is

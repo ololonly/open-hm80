@@ -83,7 +83,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   deliberately left at 0. While calibrating, `Core::edit` refuses every other setting; closing the window and tray
   Quit send the stop first (Quit waits at most 1 s for it to be written); a disconnect or a halt ends the run (the
   keyboard discards an unsaved run when unplugged); updates are refused while calibrating. Keys reported in the
-  single-key form (`0xFE`) during a run are marked `measured`. Not yet verified on hardware.
+  single-key form (`0xFE`) during a run are marked `measured`. Hardware-verified: calibration runs without the hello flag.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
