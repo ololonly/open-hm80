@@ -10,6 +10,7 @@ import { KEYS, WASD_KEYS } from './layout';
 import { LightingPanel } from './LightingPanel';
 import { PairingPanel } from './PairingPanel';
 import { ProfilePanel } from './ProfilePanel';
+import { SocdPanel } from './SocdPanel';
 
 const PHASE_TEXT = {
   disconnected: 'Not connected',
@@ -23,7 +24,7 @@ export function App() {
   const state = useSession();
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys'>('actuation');
+  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd'>('actuation');
 
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
   const keyboardLayer = state.globals && state.globals[0]! < LAYERS ? state.globals[0]! : null;
@@ -73,6 +74,7 @@ export function App() {
         layer={layer}
         selected={selected}
         realtime={state.realtime}
+        socd={state.socd?.[layer] ?? null}
         screenLines={screenLines}
         onSelect={onSelect}
       />
@@ -98,6 +100,9 @@ export function App() {
             <button role="tab" aria-selected={tab === 'keys'} onClick={() => setTab('keys')}>
               Keys
             </button>
+            <button role="tab" aria-selected={tab === 'socd'} onClick={() => setTab('socd')}>
+              SOCD
+            </button>
           </div>
           {tab === 'actuation' ? (
             <ActuationPanel
@@ -108,8 +113,10 @@ export function App() {
             />
           ) : tab === 'lighting' ? (
             <LightingPanel state={state} layer={layer} />
-          ) : (
+          ) : tab === 'keys' ? (
             <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} />
+          ) : (
+            <SocdPanel state={state} layer={layer} selected={selectedList} />
           )}
         </>
       ) : (

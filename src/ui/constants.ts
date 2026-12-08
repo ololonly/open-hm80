@@ -1,6 +1,9 @@
 /** Layers of per-key settings and lighting. The last one is the Fn layer. */
 export const LAYERS = 6;
 
+/** Layers that have SOCD pairs (`SOCD_LAYERS` in crates/hm80-core): the first three. */
+export const SOCD_LAYERS = 3;
+
 export const BACKLIGHT_EFFECTS = [
   'Off', 'Custom', 'Static', 'Breathe', 'Cycle', 'Cycle left/right', 'Cycle up/down', 'Cycle out/in',
   'Rainbow moving', 'Pinwheel', 'Spiral', 'Rainbow beacon', 'Reactive simple', 'Reactive wide',

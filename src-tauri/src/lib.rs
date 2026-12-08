@@ -181,6 +181,20 @@ fn set_win_lock(app: AppHandle, layer: usize, locked: bool) -> Result<(), String
     with_core(&app, |core| core.set_global(GlobalEdit::WinLock { layer, locked }))
 }
 
+/// Make keys `a` and `b` SOCD pair `pair` (0-1) of `layer` (0-2): while both are held, the last pressed wins.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_socd_pair(app: AppHandle, layer: usize, pair: usize, a: usize, b: usize) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::SocdPair { layer, pair, keys: Some([a, b]) }))
+}
+
+/// Clear SOCD pair `pair` of `layer`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn clear_socd_pair(app: AppHandle, layer: usize, pair: usize) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::SocdPair { layer, pair, keys: None }))
+}
+
 /// Start the app: load the profile, put the icon in the tray, start the core and update threads, then open the
 /// window unless autostart launched the app.
 ///
@@ -226,7 +240,9 @@ pub fn run() {
             set_lights_on,
             set_auto_off,
             set_indicator,
-            set_win_lock
+            set_win_lock,
+            set_socd_pair,
+            clear_socd_pair
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Tauri application");

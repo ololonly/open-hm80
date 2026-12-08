@@ -13,6 +13,8 @@ interface Props {
   layer: number;
   selected: ReadonlySet<number>;
   realtime: RealtimeReport | null;
+  /** The SOCD pairs of the layer shown, or null if it has none. */
+  socd: readonly ([number, number] | null)[] | null;
   screenLines: readonly [string, string];
   onSelect: (key: number, additive: boolean) => void;
 }
@@ -20,10 +22,10 @@ interface Props {
 /**
  * The keyboard drawn in its stock colorway. Each key shows where it actuates on the layer shown, and what it sends
  * there if that is not the key's own action (as on the Fn layer), with a dot if the user changed it, and a short tag
- * if it has a key mode; the key being pressed fills from the top as far as it has travelled.
+ * if it has a key mode, and the number of its SOCD pair; the key being pressed fills from the top as far as it has travelled.
  */
 export const KeyboardView = memo(function KeyboardView(props: Props) {
-  const { profile, layer, selected, realtime, screenLines, onSelect } = props;
+  const { profile, layer, selected, realtime, socd, screenLines, onSelect } = props;
   const width = BOARD_WIDTH * U + PAD * 2;
   const height = BOARD_HEIGHT * U + PAD * 2;
   return (
@@ -57,6 +59,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
           const depth = live ? Math.max(0, Math.min(live.depthUm / travel, 1)) : 0;
           const record = profile?.keys[layer]![key.index]!;
           const value = record ? mm(record.init + record.press) : '';
+          const pair = socd?.findIndex((keys) => keys?.includes(key.index)) ?? -1;
           const remapped = record && isRemapped(record);
           // A key's own action is what it sends out of the box on the first layer.
           const named = record && !sameAction(record.action, profile.keys[0]![key.index]!.factory);
@@ -80,7 +83,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               className={classes}
               role="checkbox"
               aria-checked={isSelected}
-              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${record?.modeTag ? `, ${record.modeName}` : ''}${value ? `, actuates at ${value} millimetres` : ''}`}
+              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${record?.modeTag ? `, ${record.modeName}` : ''}${pair >= 0 ? `, in SOCD pair ${pair + 1}` : ''}${value ? `, actuates at ${value} millimetres` : ''}`}
               tabIndex={0}
               onClick={(e) => onSelect(key.index, e.shiftKey || e.ctrlKey || e.metaKey)}
               onKeyDown={(e) => {
@@ -98,6 +101,11 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               {record?.modeTag && (
                 <text className="key-value" x={x + 8} y={y + 33}>
                   {record.modeTag}
+                </text>
+              )}
+              {pair >= 0 && (
+                <text className="key-value" x={x + w - 8} y={y + 33} textAnchor="end">
+                  ⇄{pair + 1}
                 </text>
               )}
               {remapped && <circle className="key-mark" cx={x + w - 9} cy={y + 10} r={3.5} />}

@@ -1107,6 +1107,26 @@ mod tests {
     }
 
     #[test]
+    fn socd_pairs_are_set_checked_and_cleared() {
+        let (mut core, mut host, _) = active_core("socd");
+        let pair = |keys| GlobalEdit::SocdPair { layer: 1, pair: 0, keys };
+        core.set_global(pair(Some([A_KEY, 49]))).expect("A and D");
+        core.turn(&mut host);
+        assert_eq!(host.globals().map(|g| [g[13], g[14]]), Some([47, 49]));
+        let other = |keys| GlobalEdit::SocdPair { layer: 1, pair: 1, keys };
+        assert!(core.set_global(other(Some([32, 49]))).unwrap_err().contains("other pair"));
+        assert!(core.set_global(other(Some([32, 32]))).unwrap_err().contains("two different"));
+        assert!(core
+            .set_global(GlobalEdit::SocdPair { layer: 3, pair: 0, keys: None })
+            .unwrap_err()
+            .contains("Layer 4"));
+        core.set_global(pair(None)).expect("cleared");
+        core.turn(&mut host);
+        assert_eq!(host.globals().map(|g| [g[13], g[14]]), Some([0xff, 0xff]));
+        assert_eq!(host.globals().map(|g| g[9..].to_vec()), Some(vec![0xff; 12]), "back to no pairs");
+    }
+
+    #[test]
     fn the_keyboards_own_lighting_changes_are_adopted() {
         let (mut core, mut host, dir) = active_core("adopt");
         host.handle(&pkt(&[cmd::LIGHTING, 4, 1, 2, 3, 4, 5]));
