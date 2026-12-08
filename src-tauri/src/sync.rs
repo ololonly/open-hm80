@@ -5,14 +5,15 @@
 //! turn (at most 200 ms later, the port's read timeout) hands the result to the host.
 
 use hm80_core::{
-    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field, FirmwareVersion, GlobalEdit,
-    GlobalsProblem, Host, Identity, KeyBinding, KeyMode, Mode, Profile, ProfileError, AUTO_OFF_MAX, COUNT_RANGE,
-    LAYERS, LIGHTING_SIZE, NKEYS, TIME_RANGE,
+    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, CalibrationEntry, Field, FirmwareVersion,
+    GlobalEdit, GlobalsProblem, Host, Identity, KeyBinding, KeyMode, Mode, Profile, ProfileError, AUTO_OFF_MAX,
+    COUNT_RANGE, LAYERS, LIGHTING_SIZE, NKEYS, TIME_RANGE,
 };
 use hm80_serial::Outgoing;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
-use crate::snapshot::{ProfileStatus, Snapshot};
+use crate::snapshot::{CalibrationView, ProfileStatus, Snapshot};
 use crate::store::{Loaded, Pairing, Store};
 
 /// Why the app keeps listening and needs the user. Serialized as `{ "kind": "not-paired", ... }`.
@@ -107,6 +108,9 @@ pub struct Core {
     pairing: Option<Pairing>,
     pending: Option<Pending>,
     profile_rev: u64,
+    /// What the keyboard reported of its calibration in this connection (read only), and its revision.
+    calibration: BTreeMap<u8, CalibrationEntry>,
+    calibration_rev: u64,
     link: Option<Link>,
     attention: Option<Attention>,
     /// The last failure to save what the keyboard reported.
@@ -202,6 +206,8 @@ impl Core {
             store,
             pending: None,
             profile_rev: 0,
+            calibration: BTreeMap::new(),
+            calibration_rev: 0,
             link: None,
             attention: None,
             problem: None,
@@ -217,6 +223,10 @@ impl Core {
     pub fn turn(&mut self, host: &mut Host) -> Outgoing {
         let mut out = Outgoing::default();
         self.attention = None;
+        if host.calibration() != &self.calibration {
+            self.calibration.clone_from(host.calibration());
+            self.calibration_rev += 1;
+        }
         if host.mode() == Mode::Listen {
             match decide(&self.profile, self.pairing.as_ref(), host.identity(), host.activation_blocker()) {
                 Decision::Activate(profile) => {
@@ -267,6 +277,10 @@ impl Core {
     pub fn disconnected(&mut self) {
         self.link = None;
         self.attention = None;
+        if !self.calibration.is_empty() {
+            self.calibration.clear();
+            self.calibration_rev += 1;
+        }
         self.lighting = [None; LAYERS];
         self.globals.clear();
     }
@@ -358,6 +372,17 @@ impl Core {
         self.store.save_pairing(&pairing).map_err(|e| save_failed(&e))?;
         self.pairing = Some(pairing);
         Ok(())
+    }
+
+    /// The calibration table of this connection, one slot per key; `None` where no entry arrived.
+    #[must_use]
+    pub fn calibration_view(&self) -> Vec<Option<CalibrationView>> {
+        (0..NKEYS)
+            .map(|key| {
+                let e = self.calibration.get(&u8::try_from(key).ok()?)?;
+                Some(CalibrationView { status: e.status, rest: e.rest, bottom: e.bottom })
+            })
+            .collect()
     }
 
     /// The profile to show: the pending import if there is one, else the stored profile.
@@ -538,6 +563,8 @@ impl Core {
             Loaded::Corrupt(e) => (ProfileStatus::Corrupt, Some(e.clone())),
         };
         snapshot.profile_rev = self.profile_rev;
+        snapshot.calibration_rev = self.calibration_rev;
+        snapshot.calibration_keys = self.calibration.len();
         snapshot.pending_import = self.pending.as_ref().map(|p| p.name.clone());
         snapshot.paired_firmware = self.pairing.map(|p| p.firmware);
         if let Some(problem) = &self.problem {
@@ -1173,5 +1200,32 @@ mod tests {
         core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
         let snapshot = core.republish().expect("a command changed the profile state");
         assert_eq!((snapshot.profile_rev, snapshot.pending_import.as_deref()), (1, Some("a.hmc")));
+    }
+
+    #[test]
+    fn calibration_follows_the_connection() {
+        let (mut core, _) = core("calibration");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        let before = core.publish(Snapshot::default()).expect("first");
+        assert_eq!((before.calibration_rev, before.calibration_keys), (0, 0));
+        assert!(core.calibration_view().iter().all(Option::is_none));
+
+        let mut body = vec![cmd::CALIBRATION, 4, 2, 0x10, 0, 0x20, 0, 0xfe];
+        body.resize(31, 0);
+        host.handle(&pkt(&body));
+        core.turn(&mut host);
+        let after = core.publish(Snapshot::default()).expect("the table changed");
+        assert_eq!((after.calibration_rev, after.calibration_keys), (1, 1));
+        let view = core.calibration_view();
+        assert_eq!(view.len(), NKEYS);
+        assert_eq!(view[4], Some(CalibrationView { status: 2, rest: 0x10, bottom: 0x20 }));
+        core.turn(&mut host);
+        assert_eq!(core.calibration_rev, 1, "an unchanged table does not bump the revision");
+
+        core.disconnected();
+        assert_eq!(core.publish(Snapshot::default()).expect("emptied").calibration_keys, 0);
+        assert!(core.calibration_view().iter().all(Option::is_none));
+        assert_eq!(core.calibration_rev, 2);
     }
 }

@@ -746,7 +746,7 @@ fn socd_pairs_are_validated_against_the_profile() {
 /// A `0x19` packet from the keyboard: `[0x19]` then six-byte entries `[key][status][rest u16 le][bottom u16 le]`.
 fn calibration_packet(entries: &[[u8; 6]]) -> Packet {
     let mut body = vec![cmd::CALIBRATION];
-    entries.iter().for_each(|e| body.extend(e));
+    body.extend(entries.concat());
     pkt(&body)
 }
 
