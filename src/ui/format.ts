@@ -86,8 +86,13 @@ export function hexToHueSat(hex: string): { hue: number; sat: number } {
   return { hue: Math.round(hue), sat: max === 0 ? 0 : Math.round((d / max) * 255) };
 }
 
-export type CalibrationKind = 'ok' | 'failed' | 'never' | 'unknown' | 'none';
+export type CalibrationKind = 'ok' | 'failed' | 'never' | 'unknown' | 'none' | 'measured' | 'waiting';
 
-/** How a key's calibration reads: status 2 ok, 1 failed, 0 never; `none` where the key has not reported. */
-export const calibrationKind = (entry: CalibrationView | null | undefined): CalibrationKind =>
-  !entry ? 'none' : entry.status === 2 ? 'ok' : entry.status === 1 ? 'failed' : entry.status === 0 ? 'never' : 'unknown';
+/**
+ * How a key's calibration reads: status 2 ok, 1 failed, 0 never; `none` where the key has not reported. While
+ * calibrating, only this run counts: `measured` (ok), `failed`, or `waiting` for a key not measured yet.
+ */
+export const calibrationKind = (entry: CalibrationView | null | undefined, calibrating = false): CalibrationKind => {
+  if (calibrating) return !entry?.measured ? 'waiting' : entry.status === 2 ? 'measured' : 'failed';
+  return !entry ? 'none' : entry.status === 2 ? 'ok' : entry.status === 1 ? 'failed' : entry.status === 0 ? 'never' : 'unknown';
+};

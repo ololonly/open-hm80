@@ -35,7 +35,8 @@ pub use constants::{
 };
 pub use globals::{socd_pairs, GlobalEdit, GlobalsProblem, AUTO_OFF_MAX, SOCD_LAYERS, SOCD_PAIRS};
 pub use host::{
-    ActivationBlocker, CalibrationEntry, HaltReason, Host, Identity, Mode, Realtime, MIN_STABLE_HEARTBEATS,
+    ActivationBlocker, CalibrationCommand, CalibrationEntry, HaltReason, Host, Identity, Mode, Realtime,
+    MIN_STABLE_HEARTBEATS,
 };
 pub use packet::{checksum, pkt, Packet, PacketReader};
 pub use profile::{Actuation, ActuationProblem, Field, Profile, ProfileError};

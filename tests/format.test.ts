@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actuationProblem, doesNothing, isRemapped, modeProblem } from '../src/ui/format';
+import { actuationProblem, calibrationKind, doesNothing, isRemapped, modeProblem } from '../src/ui/format';
 
 describe('actuationProblem', () => {
   it('applies the reference limits', () => {
@@ -38,5 +38,20 @@ describe('modeProblem', () => {
     expect(modeProblem(nRapid, [a, null], 1001, 50, ranges)).toMatch(/Taps must be 1–1000/);
     expect(modeProblem(nRapid, [a, null], 2.5, 50, ranges)).toMatch(/Taps/);
     expect(modeProblem(nRapid, [a, null], 1000, 5000, ranges)).toBeNull();
+  });
+});
+
+describe('calibrationKind', () => {
+  const entry = (status: number, measured: boolean) => ({ status, rest: 1, bottom: 2, measured });
+  it('reads the stored status', () => {
+    expect([2, 1, 0, 7].map((s) => calibrationKind(entry(s, false)))).toEqual(['ok', 'failed', 'never', 'unknown']);
+    expect(calibrationKind(null)).toBe('none');
+  });
+  it('while calibrating, counts only this run', () => {
+    expect(calibrationKind(entry(2, false), true)).toBe('waiting');
+    expect(calibrationKind(null, true)).toBe('waiting');
+    expect(calibrationKind(entry(2, true), true)).toBe('measured');
+    expect(calibrationKind(entry(1, true), true)).toBe('failed');
+    expect(calibrationKind(entry(0, true), true)).toBe('failed');
   });
 });

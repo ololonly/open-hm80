@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::constants::{cmd, FirmwareVersion, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, MODEL, NKEYS, SLOTS};
@@ -92,6 +92,16 @@ pub struct CalibrationEntry {
     pub bottom: u16,
 }
 
+/// The two calibration commands the host can send. The reference also knows `02` (reset to factory calibration),
+/// which it never sends (`gui.py:638`), so there is no way to build it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalibrationCommand {
+    /// `19 01`: start measuring keys.
+    Start,
+    /// `19 00`: stop and save what was measured. Unplugging before this discards it.
+    Stop,
+}
+
 /// What an active host needs to answer: the master copy and the version it echoes.
 #[derive(Debug)]
 struct Session {
@@ -126,6 +136,7 @@ pub struct Host {
     globals: Option<[u8; GLOBALS_SIZE]>,
     realtime: Option<Realtime>,
     calibration: BTreeMap<u8, CalibrationEntry>,
+    just_calibrated: BTreeSet<u8>,
 }
 
 fn i16_at(p: &Packet, offset: usize) -> i16 {
@@ -221,6 +232,11 @@ impl Host {
         &self.calibration
     }
 
+    /// Keys the keyboard reported one at a time (it just measured them) since the last call; empties the set.
+    pub fn take_just_calibrated(&mut self) -> BTreeSet<u8> {
+        std::mem::take(&mut self.just_calibrated)
+    }
+
     /// The master copy the host answers from, while active.
     #[must_use]
     pub fn profile(&self) -> Option<&Profile> {
@@ -313,6 +329,18 @@ impl Host {
         Some(pkt(&body))
     }
 
+    /// Start or stop calibration. `None` unless the host is active (so never while listening or halted).
+    #[must_use]
+    pub fn calibration_packet(&self, command: CalibrationCommand) -> Option<Packet> {
+        self.session.as_ref()?;
+        // Reference `gui.py:638`: `pkt(b'' if on else b' ')`.
+        let arg = match command {
+            CalibrationCommand::Start => 1,
+            CalibrationCommand::Stop => 0,
+        };
+        Some(pkt(&[cmd::CALIBRATION, arg]))
+    }
+
     /// Process one packet from the keyboard. Returns the packet to write back, always `None` in listen mode.
     pub fn handle(&mut self, p: &Packet) -> Option<Packet> {
         match p[0] {
@@ -400,13 +428,17 @@ impl Host {
 
     /// Whole calibration table, five keys a packet; `0xFE` in byte 7 marks a single key that was just calibrated.
     fn on_calibration(&mut self, p: &Packet) {
-        let entries = if p[7] == 0xfe { 1 } else { 5 };
+        let single = p[7] == 0xfe;
+        let entries = if single { 1 } else { 5 };
         for entry in p[1..].as_chunks::<6>().0.iter().take(entries) {
             let key = entry[0];
             if usize::from(key) < NKEYS {
                 let (rest, bottom) =
                     (u16::from_le_bytes([entry[2], entry[3]]), u16::from_le_bytes([entry[4], entry[5]]));
                 self.calibration.insert(key, CalibrationEntry { status: entry[1], rest, bottom });
+                if single {
+                    self.just_calibrated.insert(key);
+                }
             }
         }
     }

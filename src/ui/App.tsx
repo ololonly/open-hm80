@@ -27,6 +27,12 @@ export function App() {
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd' | 'calibration'>('actuation');
 
+  // While the keyboard calibrates, the window stays on the Calibration tab (other tabs are disabled).
+  const calibrating = state.calibrating;
+  useEffect(() => {
+    if (calibrating) setTab('calibration');
+  }, [calibrating]);
+
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
   const keyboardLayer = state.activeLayer;
   useEffect(() => {
@@ -37,7 +43,7 @@ export function App() {
   // the keyboard's layer, so its tab only shows. When the keyboard reports the switch, the effect above is a no-op.
   const chooseLayer = (i: number) => {
     setLayer(i);
-    if (state.liveSettings && i < LAYERS - 1 && i !== keyboardLayer) {
+    if (state.liveSettings && !calibrating && i < LAYERS - 1 && i !== keyboardLayer) {
       // A refusal leaves the keyboard where it is; the dot keeps marking its layer.
       session.setActiveLayer(i).catch(() => {});
     }
@@ -72,7 +78,7 @@ export function App() {
             key={i}
             role="tab"
             aria-selected={i === layer}
-            title={state.liveSettings && i < LAYERS - 1 ? 'Show this layer and switch the keyboard to it' : 'Show this layer'}
+            title={state.liveSettings && !calibrating && i < LAYERS - 1 ? 'Show this layer and switch the keyboard to it' : 'Show this layer'}
             onClick={() => chooseLayer(i)}
           >
             {state.profile?.names[i] ?? `Layer ${i + 1}`}
@@ -93,6 +99,7 @@ export function App() {
         realtime={state.realtime}
         socd={state.socd?.[layer] ?? null}
         calibration={tab === 'calibration' && state.profile ? state.calibration : null}
+        calibrating={calibrating}
         screenLines={screenLines}
         onSelect={onSelect}
       />
@@ -109,18 +116,25 @@ export function App() {
       {state.profile ? (
         <>
           <div className="tabs" role="tablist" aria-label="Settings">
-            <button role="tab" aria-selected={tab === 'actuation'} onClick={() => setTab('actuation')}>
-              Actuation
-            </button>
-            <button role="tab" aria-selected={tab === 'lighting'} onClick={() => setTab('lighting')}>
-              Lighting
-            </button>
-            <button role="tab" aria-selected={tab === 'keys'} onClick={() => setTab('keys')}>
-              Keys
-            </button>
-            <button role="tab" aria-selected={tab === 'socd'} onClick={() => setTab('socd')}>
-              SOCD
-            </button>
+            {(
+              [
+                ['actuation', 'Actuation'],
+                ['lighting', 'Lighting'],
+                ['keys', 'Keys'],
+                ['socd', 'SOCD'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                disabled={calibrating}
+                title={calibrating ? 'Stop calibration first' : undefined}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
             <button role="tab" aria-selected={tab === 'calibration'} onClick={() => setTab('calibration')}>
               Calibration
             </button>

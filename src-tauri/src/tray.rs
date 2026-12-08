@@ -5,6 +5,7 @@
 
 use std::sync::{Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use auto_launch::{AutoLaunch, AutoLaunchBuilder, WindowsEnableMode};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -90,11 +91,21 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "open" => open_window(app),
             "autostart" => toggle_autostart(app, &autostart),
             "update" => crate::update::check_now(app),
-            "quit" => app.exit(0),
+            "quit" => quit(app),
             _ => {}
         })
         .build(app)?;
     Ok(())
+}
+
+/// Exit, after giving the core thread a short, bounded chance to stop a calibration run. Off the main thread, which
+/// must stay free while waiting.
+fn quit(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        crate::stop_calibration_within(&app, Duration::from_secs(1));
+        app.exit(0);
+    });
 }
 
 /// The autostart entry, always in the current user's hive (HKCU) even when the app runs elevated.
