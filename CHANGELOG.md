@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/ololonly/open-hm80/compare/v0.4.0...v0.5.0) (2026-12-08)
+
+
+### Features
+
+* choose a key mode and its values in the Keys tab ([919e991](https://github.com/ololonly/open-hm80/commit/919e9919588cafaf415e664d2e8cb3bba11562e7))
+* describe the settable key modes in the core ([d0571df](https://github.com/ololonly/open-hm80/commit/d0571df39374e7c67a7c7c4de8208312668aa1bd))
+* set key modes on keys through the Fn-guarded edit path ([a97abb7](https://github.com/ololonly/open-hm80/commit/a97abb754a307e1ccb0e2d0438c63e2a01f3e72d))
+
 ## [0.4.0](https://github.com/ololonly/open-hm80/compare/v0.3.1...v0.4.0) (2026-12-08)
 
 
