@@ -18,19 +18,29 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | `src/` | The desktop app's window (React + TypeScript). It runs only inside the app and gets everything from the Rust core. |
 
 The app can: read model / firmware / live key travel, import and export `.hmc` profiles, edit per-key actuation
-and rapid trigger, per-layer lighting and a few global settings, and remap keys per layer (Keys tab: another key,
+and rapid trigger, per-layer lighting and a few global settings, and remap keys per layer (Keys section: another key,
 a media, navigation, lighting, layer or screen-page function, or nothing; or back to the default). It refuses any
 edit that would take the last Fn key off one of layers 1-5, since the Fn layer could then no longer be reached.
-The Keys tab also sets key modes per layer: Press/Release, Short/Long (tap/hold), N Rapid fire, Rapid fire and
+The Keys section also sets key modes per layer: Press/Release, Short/Long (tap/hold), N Rapid fire, Rapid fire and
 Light/Heavy. Layer and Fn keys stay plain keys, and a mode cannot send a layer function. Key modes are verified on
-hardware. The SOCD tab sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
+hardware. The SOCD section sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
-verified on hardware. The Calibration tab shows the calibration table the keyboard sends on every connection (status,
+verified on hardware. The Calibration section shows the calibration table the keyboard sends on every connection (status,
 rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
-bottom, then Stop and save. Running calibration is verified on hardware. The Screen tab uploads a still image (PNG,
+bottom, then Stop and save. Running calibration is verified on hardware. The Screen section uploads a still image (PNG,
 JPG or BMP) or an animated GIF (up to 120 frames, one delay for all), scaled down to fit 240×135, to the keyboard's
 screen, with a preview, the reference driver's time estimate, a progress bar and Cancel; the keyboard erases its stored
 image first. Screen upload of still images and animated GIFs is verified on hardware.
+
+The window has a header and two columns. The header shows a status pill (Syncing, Listening only, Not connected,
+Port busy, Calibrating, Uploading image, Wants firmware, Stopped) with a line saying why, Import .hmc… and Export
+backup…, and an "i" button whose Details list the model, firmware, port, heartbeat and firmware-request counters,
+where the profile lives, the app version and Check for updates. Below it the sections come in three groups: Selected
+keys (Actuation, Keys, SOCD), Layer (Lighting) and Whole keyboard (Calibration, Screen); while calibrating or
+uploading an image the other sections and Import are dimmed. The left column holds the layer bar (a teal dot marks
+the keyboard's layer), the keyboard, the selection and the live travel of the last key pressed; the right one is the
+inspector, whose fixed footer keeps a result line (teal applied, amber refused) above the buttons. This layout is not
+yet verified on screen.
 
 Not ported yet: custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
@@ -89,7 +99,7 @@ exits before it touches the port or the files.
 
 **Updates.** About 30 seconds after it starts and then every 6 hours, the installed app fetches
 `https://github.com/ololonly/open-hm80/releases/latest/download/latest.json`; "Check for updates…" in the tray menu
-checks at once. GitHub is the only server the app contacts (that file, and the installer when you choose Install),
+or in the window's Details checks at once. GitHub is the only server the app contacts (that file, and the installer when you choose Install),
 with a plain request that carries no data about you or the keyboard. When a newer
 version is out, the app asks first: Install or Later. Install downloads the installer from the GitHub release, checks
 its signature against the public key built into the app, and runs it without questions (a progress bar, no
