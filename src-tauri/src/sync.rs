@@ -20,6 +20,38 @@ use crate::snapshot::{CalibrationView, ProfileStatus, ScreenState, ScreenUploadV
 /// The keyboard may ask for hundreds of chunks a second; the window hears about progress at most this often.
 const SCREEN_PROGRESS_PERIOD: Duration = Duration::from_millis(100);
 
+/// The file for an image from the window: `rgba` holds `frames` frames of `width × height` pixels back to back,
+/// already scaled to fit the screen; `ext` is the file's extension. A GIF becomes an animation with one `delay_ms`
+/// for all frames; anything else is a still image (one frame, no delay), with `alpha` for PNG only.
+///
+/// # Errors
+/// If the image is refused, as a sentence for the window.
+pub fn screen_upload_file(
+    ext: &str,
+    width: u16,
+    height: u16,
+    frames: u16,
+    delay_ms: u16,
+    alpha: bool,
+    rgba: &[u8],
+) -> Result<ScreenFile, String> {
+    let file = if ext.eq_ignore_ascii_case("gif") {
+        if alpha {
+            return Err("GIFs are sent without transparency.".into());
+        }
+        ScreenFile::animated(width, height, frames, delay_ms, rgba)
+    } else if frames != 1 || delay_ms != 0 {
+        return Err("Only GIFs can have several frames or a delay.".into());
+    } else {
+        ScreenFile::still(ext, width, height, alpha, rgba)
+    };
+    file.map_err(|e| {
+        let mut text = e.to_string();
+        text[..1].make_ascii_uppercase();
+        format!("{text}.")
+    })
+}
+
 /// The app's view of the latest screen upload.
 #[derive(Debug)]
 struct ScreenJob {
@@ -390,19 +422,11 @@ impl Core {
         self.screen.as_ref().is_some_and(|job| job.state.running())
     }
 
-    /// Upload a still image to the keyboard's screen. `rgba` is `width × height` pixels, already scaled to fit the
-    /// screen; `ext` is the file's extension, which decides the name and whether `alpha` is allowed.
+    /// Upload a file built by [`screen_upload_file`] to the keyboard's screen.
     ///
     /// # Errors
-    /// If not syncing, calibrating, another upload runs or is still being cancelled, or the image is refused.
-    pub fn start_screen_upload(
-        &mut self,
-        width: u16,
-        height: u16,
-        rgba: &[u8],
-        alpha: bool,
-        ext: &str,
-    ) -> Result<(), String> {
+    /// If not syncing, calibrating, or another upload runs or is still being cancelled.
+    pub fn start_screen_upload(&mut self, file: ScreenFile) -> Result<(), String> {
         self.require_live()?;
         if self.calibrating {
             return Err("Stop calibration first.".into());
@@ -413,11 +437,6 @@ impl Core {
         if self.screen_command.is_some() {
             return Err("The previous upload is still being cancelled. Try again in a moment.".into());
         }
-        let file = ScreenFile::still(ext, width, height, alpha, rgba).map_err(|e| {
-            let mut text = e.to_string();
-            text[..1].make_ascii_uppercase();
-            format!("{text}.")
-        })?;
         self.screen = Some(ScreenJob {
             state: ScreenState::Waiting,
             sent: 0,
@@ -1587,25 +1606,46 @@ mod tests {
 
     const PIXELS: [u8; 16] = [0x40; 16];
 
+    fn bmp() -> ScreenFile {
+        screen_upload_file("bmp", 2, 2, 1, 0, false, &PIXELS).expect("valid")
+    }
+
+    #[test]
+    fn images_from_the_window_become_still_files_or_gifs() {
+        let refused = |ext, frames, delay, alpha, rgba: &[u8]| {
+            screen_upload_file(ext, 2, 2, frames, delay, alpha, rgba).expect_err("refused")
+        };
+        assert!(refused("bmp", 1, 0, true, &PIXELS).contains("PNG"));
+        assert!(refused("png", 2, 0, true, &[0; 32]).contains("Only GIFs"));
+        assert!(refused("bmp", 1, 100, false, &PIXELS).contains("Only GIFs"));
+        assert!(refused("gif", 1, 100, true, &PIXELS).contains("transparency"));
+        assert!(refused("gif", 0, 100, false, &[]).contains("1 to 120"));
+        assert!(refused("gif", 2, 100, false, &PIXELS).contains("bytes of pixels"));
+        assert!(screen_upload_file("bmp", 241, 1, 1, 0, false, &[0; 964]).is_err());
+
+        let gif = screen_upload_file("GIF", 2, 2, 3, 100, false, &[0x40; 48]).expect("a GIF");
+        assert_eq!(gif.bytes(), ScreenFile::animated(2, 2, 3, 100, &[0x40; 48]).expect("valid").bytes());
+        let (mut core, mut host, _) = active_core("screen-gif");
+        core.start_screen_upload(gif).expect("live");
+        assert_eq!(screen_turn(&mut core, &mut host).map(|p| p[1]), Some(0x02));
+    }
+
     #[test]
     fn a_screen_upload_runs_only_while_live_and_locks_other_settings() {
         let (mut core, _) = core("screen-refused");
         let mut host = stable_host(FW);
         core.turn(&mut host);
-        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("syncs"), "listening");
+        assert!(core.start_screen_upload(bmp()).unwrap_err().contains("syncs"), "listening");
 
         let (mut core, mut host, _) = active_core("screen");
-        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "gif").unwrap_err().contains("GIF"));
-        assert!(core.start_screen_upload(2, 2, &PIXELS, true, "bmp").unwrap_err().contains("PNG"));
-        assert!(core.start_screen_upload(241, 1, &[0; 964], false, "bmp").is_err());
         core.start_calibration().expect("live");
-        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("Stop calibration"));
+        assert!(core.start_screen_upload(bmp()).unwrap_err().contains("Stop calibration"));
         core.stop_calibration().expect("live");
         core.turn(&mut host);
 
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         assert!(core.screen_running());
-        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("already"));
+        assert!(core.start_screen_upload(bmp()).unwrap_err().contains("already"));
         assert!(core.start_calibration().unwrap_err().contains("screen upload"));
         assert!(core.set_global(GlobalEdit::LightsOn(false)).unwrap_err().contains("screen upload"));
         assert!(core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).is_err());
@@ -1638,18 +1678,18 @@ mod tests {
     fn a_screen_upload_can_be_cancelled_and_started_again() {
         let (mut core, mut host, _) = active_core("screen-cancel");
         // A start that never reached the port is simply dropped.
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         core.cancel_screen_upload();
         assert_eq!(screen_turn(&mut core, &mut host), None);
         assert!(!core.screen_unsent());
         assert_eq!(host.screen_upload(), None);
 
-        core.start_screen_upload(2, 2, &PIXELS, false, "jpeg").expect("live");
+        core.start_screen_upload(screen_upload_file("jpeg", 2, 2, 1, 0, false, &PIXELS).expect("valid")).expect("live");
         screen_turn(&mut core, &mut host).expect("the start");
         host.handle(&screen_packet(&[0x01])).expect("the header");
         core.cancel_screen_upload();
         assert!(!core.screen_running());
-        assert!(core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err().contains("being cancelled"));
+        assert!(core.start_screen_upload(bmp()).unwrap_err().contains("being cancelled"));
         assert_eq!(screen_turn(&mut core, &mut host), Some(screen_packet(&[0x06])));
         assert_eq!(screen_turn(&mut core, &mut host), None, "sent once");
         core.cancel_screen_upload();
@@ -1659,14 +1699,14 @@ mod tests {
             Some(ScreenState::Cancelled)
         );
 
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("a new upload");
+        core.start_screen_upload(bmp()).expect("a new upload");
         assert_eq!(screen_turn(&mut core, &mut host).map(|p| p[1]), Some(0x02));
     }
 
     #[test]
     fn a_disconnect_or_a_halt_interrupts_a_screen_upload() {
         let (mut core, mut host, _) = active_core("screen-disconnect");
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         screen_turn(&mut core, &mut host).expect("the start");
         core.disconnected();
         assert!(!core.screen_running());
@@ -1675,16 +1715,16 @@ mod tests {
         assert_eq!(view.state, ScreenState::Interrupted);
 
         let (mut core, mut host, _) = active_core("screen-halt");
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         screen_turn(&mut core, &mut host).expect("the start");
         core.cancel_screen_upload();
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").unwrap_err();
+        core.start_screen_upload(bmp()).unwrap_err();
         host.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
         assert_eq!(screen_turn(&mut core, &mut host), None, "a halted host sends nothing, not even the cancel");
         assert!(!core.screen_unsent());
 
         let (mut core, mut host, _) = active_core("screen-halt-running");
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         screen_turn(&mut core, &mut host).expect("the start");
         host.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
         core.turn(&mut host);
@@ -1697,7 +1737,7 @@ mod tests {
     #[test]
     fn an_out_of_range_request_fails_the_upload() {
         let (mut core, mut host, _) = active_core("screen-failed");
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         screen_turn(&mut core, &mut host).expect("the start");
         host.handle(&screen_packet(&[0x01])).expect("the header");
         assert_eq!(host.handle(&screen_packet(&[0x03, 0, 1, 0, 0, 24])), Some(screen_packet(&[0x06])));
@@ -1711,7 +1751,7 @@ mod tests {
     #[test]
     fn screen_progress_is_published_at_most_ten_times_a_second() {
         let (mut core, mut host, _) = active_core("screen-throttle");
-        core.start_screen_upload(2, 2, &PIXELS, false, "bmp").expect("live");
+        core.start_screen_upload(bmp()).expect("live");
         screen_turn(&mut core, &mut host).expect("the start");
         host.handle(&screen_packet(&[0x01])).expect("the header");
         core.turn(&mut host);

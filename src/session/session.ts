@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { LAYERS } from '../ui/constants';
 import type { ActuationValues } from '../ui/format';
@@ -123,11 +123,15 @@ export interface ScreenUpload {
   error: string | null;
 }
 
-/** A still image for the screen, already scaled to fit: RGBA pixels and the file's extension. */
+/** An image for the screen, already scaled to fit: RGBA pixels of every frame back to back, and the file's extension. */
 export interface ScreenImage {
   width: number;
   height: number;
-  rgba: Uint8ClampedArray;
+  /** 1 for a still image; up to 120 for a GIF. */
+  frames: number;
+  /** The GIF's one delay for all frames, in ms; 0 for a still image. */
+  delayMs: number;
+  rgba: Uint8Array<ArrayBuffer>;
   /** Only for PNG files, like the reference. */
   alpha: boolean;
   ext: string;
@@ -222,9 +226,9 @@ const OFFLINE: CoreSnapshot = {
 };
 
 /** Commands fail with a string; turn it into an Error for the UI. */
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
-    return await invoke<T>(command, args);
+    return await invoke<T>(command, args, options);
   } catch (e) {
     throw new Error(String(e));
   }
@@ -355,10 +359,21 @@ export class Session {
     await call('stop_calibration');
   }
 
-  /** Upload a still image to the keyboard's screen. @throws Error if refused (not syncing, calibrating, bad image). */
+  /**
+   * Upload an image or GIF to the keyboard's screen. The pixels go as the raw request body, the rest as headers:
+   * a long GIF is ~15 MB of RGBA. @throws Error if refused (not syncing, calibrating, bad image).
+   */
   async startScreenUpload(image: ScreenImage): Promise<void> {
-    const { width, height, alpha, ext } = image;
-    await call('start_screen_upload', { width, height, rgba: Array.from(image.rgba), alpha, ext });
+    await call('start_screen_upload', image.rgba, {
+      headers: {
+        'Screen-Ext': image.ext,
+        'Screen-Width': String(image.width),
+        'Screen-Height': String(image.height),
+        'Screen-Frames': String(image.frames),
+        'Screen-Delay': String(image.delayMs),
+        'Screen-Alpha': String(image.alpha),
+      },
+    });
   }
 
   /** Cancel the running screen upload (`1D 06`). */

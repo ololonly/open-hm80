@@ -224,19 +224,34 @@ fn stop_calibration(app: AppHandle) -> Result<(), String> {
     with_core(&app, sync::Core::stop_calibration)
 }
 
-/// Upload a still image to the keyboard's screen: `rgba` holds `width × height` pixels, already scaled to fit;
-/// `ext` is the file's extension (png, jpg or bmp), and `alpha` must be set for PNG only.
+/// Upload an image to the keyboard's screen. The body is raw RGBA bytes (a JSON array would be ~15 MB of numbers
+/// for a long GIF): `Screen-Frames` frames of `Screen-Width × Screen-Height` pixels back to back, already scaled to
+/// fit. `Screen-Ext` is the file's extension; `Screen-Delay` is the GIF's one delay in ms (0 for a still image);
+/// `Screen-Alpha` is `true` for PNG only. See [`sync::screen_upload_file`].
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-fn start_screen_upload(
-    app: AppHandle,
-    width: u16,
-    height: u16,
-    rgba: Vec<u8>,
-    alpha: bool,
-    ext: String,
-) -> Result<(), String> {
-    with_core(&app, |core| core.start_screen_upload(width, height, &rgba, alpha, &ext))
+fn start_screen_upload(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(rgba) = request.body() else {
+        return Err("The image must be sent as raw bytes.".into());
+    };
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| format!("The {name} header is missing."))
+    };
+    let number = |name: &str| header(name)?.parse::<u16>().map_err(|_| format!("The {name} header is not a number."));
+    let file = sync::screen_upload_file(
+        header("Screen-Ext")?,
+        number("Screen-Width")?,
+        number("Screen-Height")?,
+        number("Screen-Frames")?,
+        number("Screen-Delay")?,
+        header("Screen-Alpha")? == "true",
+        rgba,
+    )?;
+    with_core(&app, |core| core.start_screen_upload(file))
 }
 
 /// Cancel the running screen upload (`1D 06`).
