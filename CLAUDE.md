@@ -4,7 +4,7 @@ Open replacement for the stock HM Driver of the SikaKeyb / HEMU Castle HM80 keyb
 model `m14a`, CDC-ACM serial port). End goal: a Windows desktop app that lives in the tray, starts with the
 system and fully replaces the stock driver.
 
-Read `README.md`, `crates/hm80-core/src/lib.rs` and `crates/hm80-core/src/host.rs` first: they describe the
+Read `docs/how-it-works.md`, `docs/development.md`, `crates/hm80-core/src/lib.rs` and `crates/hm80-core/src/host.rs` first: they describe the
 protocol and the safety model. The protocol was reverse engineered in
 [HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); look there for what is not ported yet (screen,
 custom per-key lighting).
@@ -119,6 +119,9 @@ Therefore, and not to be weakened for convenience or simpler code:
 
 ## Process
 
+- `README.md` is the product page: what the app does, how to install it, three lines on safety. Keep it short.
+  Feature details, verification status and internals go to `docs/` (`using.md`, `how-it-works.md`,
+  `development.md`) and to "Repository state" above, not to the README.
 - Check current Tauri 2 and plugin APIs against the documentation, not memory: they have changed.
 - Hardware behaviour (e.g. whether the `serialport` crate needs DTR/RTS set on Windows for this keyboard) is
   verified on the device, not assumed.
