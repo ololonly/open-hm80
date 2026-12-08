@@ -14,9 +14,10 @@ mod update;
 
 use std::sync::Mutex;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use hm80_core::{Actuation, GlobalEdit, KeyMode, LIGHTING_SIZE};
-use tauri::{AppHandle, Manager, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
@@ -209,6 +210,38 @@ fn clear_socd_pair(app: AppHandle, layer: usize, pair: usize) -> Result<(), Stri
     with_core(&app, |core| core.set_global(GlobalEdit::SocdPair { layer, pair, keys: None }))
 }
 
+/// Start calibrating: the keyboard measures each key pressed slowly to the bottom (`19 01`).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn start_calibration(app: AppHandle) -> Result<(), String> {
+    with_core(&app, sync::Core::start_calibration)
+}
+
+/// Stop calibrating and save what was measured (`19 00`).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn stop_calibration(app: AppHandle) -> Result<(), String> {
+    with_core(&app, sync::Core::stop_calibration)
+}
+
+/// Stop a calibration run so the keyboard is not left measuring, then wait up to `wait` for the core thread to
+/// write the stop. The wait is bounded: a stalled port must not hang the caller. Returns whether it was written (or
+/// nothing had to be).
+fn stop_calibration_within(app: &AppHandle, wait: Duration) -> bool {
+    // Refused only when not syncing, and then the core already ended the run.
+    let _ = with_core(app, sync::Core::stop_calibration);
+    let deadline = Instant::now() + wait;
+    loop {
+        if !lock(app).calibration_unsent() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Start the app: load the profile, put the icon in the tray, start the core and update threads, then open the
 /// window unless autostart launched the app.
 ///
@@ -224,6 +257,13 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Like the reference, closing the window ends a calibration run and keeps what was measured. The core
+        // thread writes the stop on its next turn; the app keeps running, so nothing waits here.
+        .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                stop_calibration_within(window.app_handle(), Duration::ZERO);
+            }
+        })
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
             let dir = app.path().app_data_dir()?;
@@ -258,7 +298,9 @@ pub fn run() {
             set_win_lock,
             set_active_layer,
             set_socd_pair,
-            clear_socd_pair
+            clear_socd_pair,
+            start_calibration,
+            stop_calibration
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Tauri application");

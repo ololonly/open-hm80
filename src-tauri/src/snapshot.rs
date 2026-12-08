@@ -53,6 +53,7 @@ pub struct LiveKey {
 /// What the window shows. Field names follow `SessionState` in `src/session/session.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // a view for the window: independent flags, not a state machine
 pub struct Snapshot {
     /// Connection state.
     pub phase: Phase,
@@ -100,6 +101,8 @@ pub struct Snapshot {
     pub calibration_rev: u64,
     /// How many keys have reported their calibration in this connection.
     pub calibration_keys: usize,
+    /// Whether the keyboard was told to start calibrating and not yet to stop, in this connection.
+    pub calibrating: bool,
     /// Name of the imported file waiting for confirmation.
     pub pending_import: Option<String>,
     /// The firmware version the pairing was confirmed for.
@@ -112,6 +115,8 @@ pub struct CalibrationView {
     pub status: u8,
     pub rest: u16,
     pub bottom: u16,
+    /// Whether the keyboard measured this key in the latest calibration run of this connection.
+    pub measured: bool,
 }
 
 /// One per-key record with every field, for the window. Distances are in 0.01 mm.

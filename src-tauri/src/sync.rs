@@ -5,13 +5,13 @@
 //! turn (at most 200 ms later, the port's read timeout) hands the result to the host.
 
 use hm80_core::{
-    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, CalibrationEntry, Field, FirmwareVersion,
-    GlobalEdit, GlobalsProblem, Host, Identity, KeyBinding, KeyMode, Mode, Profile, ProfileError, AUTO_OFF_MAX,
-    COUNT_RANGE, LAYERS, LIGHTING_SIZE, NKEYS, TIME_RANGE,
+    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, CalibrationCommand, CalibrationEntry,
+    Field, FirmwareVersion, GlobalEdit, GlobalsProblem, Host, Identity, KeyBinding, KeyMode, Mode, Profile,
+    ProfileError, AUTO_OFF_MAX, COUNT_RANGE, LAYERS, LIGHTING_SIZE, NKEYS, TIME_RANGE,
 };
 use hm80_serial::Outgoing;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::snapshot::{CalibrationView, ProfileStatus, Snapshot};
 use crate::store::{Loaded, Pairing, Store};
@@ -111,6 +111,13 @@ pub struct Core {
     /// What the keyboard reported of its calibration in this connection (read only), and its revision.
     calibration: BTreeMap<u8, CalibrationEntry>,
     calibration_rev: u64,
+    /// Whether the keyboard was told to calibrate in this connection and not yet to stop.
+    calibrating: bool,
+    /// Keys the keyboard measured in the latest run of this connection; kept after Stop to show what was saved.
+    measured: BTreeSet<u8>,
+    /// A calibration command for the next turn, and whether the last turn handed one to the port.
+    calibration_command: Option<CalibrationCommand>,
+    calibration_in_flight: bool,
     link: Option<Link>,
     attention: Option<Attention>,
     /// The last failure to save what the keyboard reported.
@@ -208,6 +215,10 @@ impl Core {
             profile_rev: 0,
             calibration: BTreeMap::new(),
             calibration_rev: 0,
+            calibrating: false,
+            measured: BTreeSet::new(),
+            calibration_command: None,
+            calibration_in_flight: false,
             link: None,
             attention: None,
             problem: None,
@@ -223,8 +234,15 @@ impl Core {
     pub fn turn(&mut self, host: &mut Host) -> Outgoing {
         let mut out = Outgoing::default();
         self.attention = None;
+        // serve() writes a turn's packets before the next read, so what the last turn handed over is written now.
+        self.calibration_in_flight = false;
         if host.calibration() != &self.calibration {
             self.calibration.clone_from(host.calibration());
+            self.calibration_rev += 1;
+        }
+        let measured = host.take_just_calibrated();
+        if self.calibrating && !measured.is_subset(&self.measured) {
+            self.measured.extend(measured);
             self.calibration_rev += 1;
         }
         if host.mode() == Mode::Listen {
@@ -258,11 +276,15 @@ impl Core {
                 out.globals = true;
             }
             self.globals.clear();
+            out.calibration = self.calibration_command.take();
+            self.calibration_in_flight = out.calibration.is_some();
             // After the queue, so a change made here is not undone by the keyboard's older report.
             self.problem = self.adopt(host).err();
         } else {
             self.lighting = [None; LAYERS];
             self.globals.clear();
+            // Halted: nothing can be sent any more, and the keyboard drops an unsaved run when it is unplugged.
+            self.end_calibration();
         }
         self.link = Some(Link {
             firmware: host.identity().map(|id| id.firmware),
@@ -281,8 +303,59 @@ impl Core {
             self.calibration.clear();
             self.calibration_rev += 1;
         }
+        // The keyboard discards a run that was not stopped before the connection ended.
+        self.end_calibration();
         self.lighting = [None; LAYERS];
         self.globals.clear();
+    }
+
+    fn end_calibration(&mut self) {
+        if self.calibrating || !self.measured.is_empty() {
+            self.calibration_rev += 1;
+        }
+        self.calibrating = false;
+        self.measured.clear();
+        self.calibration_command = None;
+        self.calibration_in_flight = false;
+    }
+
+    /// Tell the keyboard to start measuring keys (`19 01`). The keys measured from now on are marked fresh.
+    ///
+    /// # Errors
+    /// If not syncing or the keyboard has not reported its settings yet.
+    pub fn start_calibration(&mut self) -> Result<(), String> {
+        self.require_live()?;
+        if self.calibrating {
+            return Ok(());
+        }
+        self.calibrating = true;
+        self.measured.clear();
+        self.calibration_command = Some(CalibrationCommand::Start);
+        self.calibration_rev += 1;
+        Ok(())
+    }
+
+    /// Tell the keyboard to stop and save (`19 00`). Does nothing unless calibration was started.
+    ///
+    /// # Errors
+    /// If not syncing or the keyboard has not reported its settings yet.
+    pub fn stop_calibration(&mut self) -> Result<(), String> {
+        if !self.calibrating {
+            return Ok(());
+        }
+        self.require_live()?;
+        self.calibrating = false;
+        // A start that was never written needs no stop.
+        self.calibration_command =
+            (self.calibration_command != Some(CalibrationCommand::Start)).then_some(CalibrationCommand::Stop);
+        self.calibration_rev += 1;
+        Ok(())
+    }
+
+    /// Whether a calibration command is queued or was handed to the port and may not be written yet.
+    #[must_use]
+    pub fn calibration_unsent(&self) -> bool {
+        self.calibration_command.is_some() || self.calibration_in_flight
     }
 
     /// The keyboard is the authority for lighting and global settings (it changes them with Fn shortcuts), so
@@ -379,8 +452,14 @@ impl Core {
     pub fn calibration_view(&self) -> Vec<Option<CalibrationView>> {
         (0..NKEYS)
             .map(|key| {
-                let e = self.calibration.get(&u8::try_from(key).ok()?)?;
-                Some(CalibrationView { status: e.status, rest: e.rest, bottom: e.bottom })
+                let key = u8::try_from(key).ok()?;
+                let e = self.calibration.get(&key)?;
+                Some(CalibrationView {
+                    status: e.status,
+                    rest: e.rest,
+                    bottom: e.bottom,
+                    measured: self.measured.contains(&key),
+                })
             })
             .collect()
     }
@@ -565,6 +644,7 @@ impl Core {
         snapshot.profile_rev = self.profile_rev;
         snapshot.calibration_rev = self.calibration_rev;
         snapshot.calibration_keys = self.calibration.len();
+        snapshot.calibrating = self.calibrating;
         snapshot.pending_import = self.pending.as_ref().map(|p| p.name.clone());
         snapshot.paired_firmware = self.pairing.map(|p| p.firmware);
         if let Some(problem) = &self.problem {
@@ -1064,7 +1144,7 @@ mod tests {
         assert!(core.set_global(GlobalEdit::AutoOff(61)).unwrap_err().contains("60 min"));
 
         let out = core.turn(&mut host);
-        assert_eq!(out, Outgoing { lighting: true, globals: true });
+        assert_eq!(out, Outgoing { lighting: true, globals: true, calibration: None });
         assert_eq!(host.lighting()[2], Some([0x93, 10, 200, 128, 60]));
         assert_eq!(host.globals(), Some(&globals));
         let stored = Store::new(dir).load_profile();
@@ -1219,7 +1299,7 @@ mod tests {
         assert_eq!((after.calibration_rev, after.calibration_keys), (1, 1));
         let view = core.calibration_view();
         assert_eq!(view.len(), NKEYS);
-        assert_eq!(view[4], Some(CalibrationView { status: 2, rest: 0x10, bottom: 0x20 }));
+        assert_eq!(view[4], Some(CalibrationView { status: 2, rest: 0x10, bottom: 0x20, measured: false }));
         core.turn(&mut host);
         assert_eq!(core.calibration_rev, 1, "an unchanged table does not bump the revision");
 
@@ -1227,5 +1307,94 @@ mod tests {
         assert_eq!(core.publish(Snapshot::default()).expect("emptied").calibration_keys, 0);
         assert!(core.calibration_view().iter().all(Option::is_none));
         assert_eq!(core.calibration_rev, 2);
+    }
+
+    fn measured_packet(key: u8, status: u8) -> Packet {
+        let mut body = vec![cmd::CALIBRATION, key, status, 0x11, 0, 0x22, 0, 0xfe];
+        body.resize(31, 0);
+        pkt(&body)
+    }
+
+    #[test]
+    fn calibration_is_started_and_stopped_only_while_live() {
+        let (mut core, _) = core("calibrate-refused");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        assert!(core.start_calibration().unwrap_err().contains("syncs"), "listening");
+        assert_eq!(core.turn(&mut host).calibration, None);
+
+        let (mut core, mut host, _) = active_core("calibrate");
+        core.start_calibration().expect("live");
+        core.start_calibration().expect("already calibrating: nothing more is queued");
+        assert!(core.publish(Snapshot::default()).expect("first").calibrating);
+        assert!(core.calibration_unsent());
+        assert_eq!(core.turn(&mut host).calibration, Some(CalibrationCommand::Start));
+        assert!(core.calibration_unsent(), "handed over, written before the next turn");
+        assert_eq!(core.turn(&mut host).calibration, None, "sent once");
+        assert!(!core.calibration_unsent());
+
+        core.stop_calibration().expect("live");
+        assert!(!core.publish(Snapshot::default()).expect("changed").calibrating);
+        assert_eq!(core.turn(&mut host).calibration, Some(CalibrationCommand::Stop));
+        assert_eq!(core.turn(&mut host).calibration, None);
+        core.stop_calibration().expect("not calibrating: a no-op");
+        assert_eq!(core.turn(&mut host).calibration, None, "no stop without a start");
+
+        // A start that never reached the port is simply dropped.
+        core.start_calibration().expect("live");
+        core.stop_calibration().expect("live");
+        assert_eq!(core.turn(&mut host).calibration, None);
+        assert!(!core.calibration_unsent());
+    }
+
+    #[test]
+    fn calibration_marks_the_keys_measured_in_this_run() {
+        let (mut core, mut host, _) = active_core("calibrate-measured");
+        host.handle(&measured_packet(3, 2));
+        core.turn(&mut host);
+        assert!(core.calibration_view().iter().flatten().all(|e| !e.measured), "not calibrating");
+
+        core.start_calibration().expect("live");
+        core.turn(&mut host);
+        let rev = core.calibration_rev;
+        host.handle(&measured_packet(3, 2));
+        host.handle(&measured_packet(5, 1));
+        core.turn(&mut host);
+        assert!(core.calibration_rev > rev);
+        let view = core.calibration_view();
+        assert_eq!(view[3], Some(CalibrationView { status: 2, rest: 0x11, bottom: 0x22, measured: true }));
+        assert_eq!(view[5].map(|e| (e.status, e.measured)), Some((1, true)), "a failed key is measured too");
+        let rev = core.calibration_rev;
+        host.handle(&measured_packet(3, 2));
+        core.turn(&mut host);
+        assert_eq!(core.calibration_rev, rev, "the same key with the same values changes nothing");
+
+        core.stop_calibration().expect("live");
+        core.turn(&mut host);
+        assert!(core.calibration_view()[3].is_some_and(|e| e.measured), "after Stop the run's keys stay marked");
+        core.start_calibration().expect("live");
+        core.turn(&mut host);
+        assert!(core.calibration_view().iter().flatten().all(|e| !e.measured), "a new run starts clean");
+    }
+
+    #[test]
+    fn a_disconnect_or_a_halt_ends_calibration() {
+        let (mut core, mut host, _) = active_core("calibrate-disconnect");
+        core.start_calibration().expect("live");
+        core.turn(&mut host);
+        host.handle(&measured_packet(3, 2));
+        core.turn(&mut host);
+        core.start_calibration().expect("already calibrating");
+        core.disconnected();
+        let snapshot = core.publish(Snapshot::default()).expect("first");
+        assert!(!snapshot.calibrating, "the keyboard discarded the run");
+        assert!(!core.calibration_unsent());
+
+        let (mut core, mut host, _) = active_core("calibrate-halt");
+        core.start_calibration().expect("live");
+        host.handle(&pkt(&[cmd::FIRMWARE_REQUEST]));
+        assert_eq!(core.turn(&mut host).calibration, None, "a halted host sends nothing");
+        assert!(!core.publish(Snapshot::default()).expect("first").calibrating);
+        assert!(!core.calibration_unsent());
     }
 }
