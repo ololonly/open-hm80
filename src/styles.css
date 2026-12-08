@@ -255,7 +255,12 @@ code {
   fill: #e8c870;
 }
 
+.key.cal-measured .key-cap {
+  fill: #6f9ff2;
+}
+
 .key.cal-unknown .key-cap,
+.key.cal-waiting .key-cap,
 .key.cal-none .key-cap {
   fill: var(--cap-dark);
   fill-opacity: 0.45;
@@ -266,7 +271,9 @@ code {
 .key.cal-failed .key-label,
 .key.cal-failed .key-value,
 .key.cal-never .key-label,
-.key.cal-never .key-value {
+.key.cal-never .key-value,
+.key.cal-measured .key-label,
+.key.cal-measured .key-value {
   fill: var(--ink);
 }
 

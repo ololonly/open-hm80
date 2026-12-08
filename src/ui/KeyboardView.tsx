@@ -17,6 +17,8 @@ interface Props {
   socd: readonly ([number, number] | null)[] | null;
   /** Calibration per key to colour the keys by, or null to draw the board as usual. */
   calibration: readonly (CalibrationView | null)[] | null;
+  /** Colour by the running calibration (measured or not) instead of by the stored status. */
+  calibrating: boolean;
   screenLines: readonly [string, string];
   onSelect: (key: number, additive: boolean) => void;
 }
@@ -27,7 +29,7 @@ interface Props {
  * if it has a key mode, and the number of its SOCD pair; the key being pressed fills from the top as far as it has travelled.
  */
 export const KeyboardView = memo(function KeyboardView(props: Props) {
-  const { profile, layer, selected, realtime, socd, calibration, screenLines, onSelect } = props;
+  const { profile, layer, selected, realtime, socd, calibration, calibrating, screenLines, onSelect } = props;
   const width = BOARD_WIDTH * U + PAD * 2;
   const height = BOARD_HEIGHT * U + PAD * 2;
   return (
@@ -69,7 +71,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
           // Squeeze a long assigned name into the cap (about 7 px per character at the legend's size).
           const room = w - 16;
           const fit = named && legend.length * 7 > room ? { textLength: room, lengthAdjust: 'spacingAndGlyphs' } : {};
-          const cal = calibration ? calibrationKind(calibration[key.index]) : null;
+          const cal = calibration ? calibrationKind(calibration[key.index], calibrating) : null;
           const classes = [
             'key',
             `key-${keyTone(key.index)}`,
@@ -87,7 +89,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               className={classes}
               role="checkbox"
               aria-checked={isSelected}
-              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${record?.modeTag ? `, ${record.modeName}` : ''}${pair >= 0 ? `, in SOCD pair ${pair + 1}` : ''}${value ? `, actuates at ${value} millimetres` : ''}${cal ? `, calibration ${cal === 'none' ? 'not reported' : cal}` : ''}`}
+              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${record?.modeTag ? `, ${record.modeName}` : ''}${pair >= 0 ? `, in SOCD pair ${pair + 1}` : ''}${value ? `, actuates at ${value} millimetres` : ''}${cal ? `, calibration ${cal === 'none' ? 'not reported' : cal === 'waiting' ? 'not measured yet' : cal}` : ''}`}
               tabIndex={0}
               onClick={(e) => onSelect(key.index, e.shiftKey || e.ctrlKey || e.metaKey)}
               onKeyDown={(e) => {

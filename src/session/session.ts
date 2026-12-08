@@ -105,6 +105,8 @@ export interface CalibrationView {
   status: number;
   rest: number;
   bottom: number;
+  /** Whether the keyboard measured this key in the latest calibration run of this connection. */
+  measured: boolean;
 }
 
 /** What the Rust core publishes: `Snapshot` in src-tauri/src/snapshot.rs. */
@@ -136,6 +138,8 @@ interface CoreSnapshot {
   calibrationRev: number;
   /** How many keys have reported their calibration in this connection. */
   calibrationKeys: number;
+  /** Whether the keyboard was told to start calibrating and not yet to stop, in this connection. */
+  calibrating: boolean;
   pendingImport: string | null;
   pairedFirmware: FirmwareVersion | null;
 }
@@ -185,6 +189,7 @@ const OFFLINE: CoreSnapshot = {
   profileRev: 0,
   calibrationRev: 0,
   calibrationKeys: 0,
+  calibrating: false,
   pendingImport: null,
   pairedFirmware: null,
 };
@@ -311,6 +316,16 @@ export class Session {
   /** Turn the indicator light on or off. @throws Error if refused. */
   async setIndicator(on: boolean): Promise<void> {
     await call('set_indicator', { on });
+  }
+
+  /** Start calibrating (`19 01`). @throws Error if refused (not syncing). */
+  async startCalibration(): Promise<void> {
+    await call('start_calibration');
+  }
+
+  /** Stop calibrating and save what was measured (`19 00`). @throws Error if refused. */
+  async stopCalibration(): Promise<void> {
+    await call('stop_calibration');
   }
 
   /** Switch the keyboard to a layer among 0-4. @throws Error if refused (not syncing, the Fn layer). */
