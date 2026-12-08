@@ -1,3 +1,5 @@
+import type { ModeInfo, Modes } from '../session/session';
+
 /** A distance stored in 0.01 mm, as millimetres with two decimals. */
 export const mm = (hundredths: number): string => (hundredths / 100).toFixed(2);
 
@@ -11,6 +13,27 @@ export const isRemapped = (key: { action: readonly number[]; factory: readonly n
 
 /** Whether an action does nothing (code 0xFF). */
 export const doesNothing = (action: readonly number[]): boolean => action[1] === 0xff;
+
+/**
+ * Why a key mode other than Press cannot be applied with these values, or null if it can: every action the mode
+ * sends chosen, count and time within the core's ranges where the mode uses them. The core checks again.
+ */
+export function modeProblem(
+  spec: ModeInfo,
+  slots: readonly (readonly number[] | null)[],
+  count: number,
+  time: number,
+  ranges: Pick<Modes, 'count' | 'time'>,
+): string | null {
+  for (const [i, name] of [spec.action, spec.action2].entries()) {
+    const action = slots[i];
+    if (name && (!action || doesNothing(action))) return `Choose an action for “${name}”.`;
+  }
+  const outside = (v: number, [min, max]: readonly [number, number]) => !Number.isInteger(v) || v < min || v > max;
+  if (spec.count && outside(count, ranges.count)) return `${spec.count} must be ${ranges.count[0]}–${ranges.count[1]}.`;
+  if (spec.time && outside(time, ranges.time)) return `${spec.time} must be ${ranges.time[0]}–${ranges.time[1]} ms.`;
+  return null;
+}
 
 /** Actuation settings of a key, in 0.01 mm. */
 export interface ActuationValues {

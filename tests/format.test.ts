@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actuationProblem, doesNothing, isRemapped } from '../src/ui/format';
+import { actuationProblem, doesNothing, isRemapped, modeProblem } from '../src/ui/format';
 
 describe('actuationProblem', () => {
   it('applies the reference limits', () => {
@@ -17,5 +17,26 @@ describe('key assignments', () => {
     expect(isRemapped({ action: [2, 2, 0xff], factory: [0, 0x45, 0xff] })).toBe(true);
     expect(doesNothing([0, 0xff, 0xff])).toBe(true);
     expect(doesNothing([0, 0x04, 0xff])).toBe(false);
+  });
+});
+
+describe('modeProblem', () => {
+  const ranges = { count: [1, 1000] as [number, number], time: [5, 5000] as [number, number] };
+  const tapHold = { mode: 2, name: 'Short/Long', tag: 'S/L', action: 'Tap', action2: 'Hold', count: null, time: 'Hold after' };
+  const nRapid = { mode: 3, name: 'N Rapid fire', tag: 'NRF', action: 'Key', action2: null, count: 'Taps', time: 'Every' };
+  const a = [0, 4, 0xff];
+
+  it('needs every action the mode sends', () => {
+    expect(modeProblem(tapHold, [a, [0, 5, 0xff]], 0, 200, ranges)).toBeNull();
+    expect(modeProblem(tapHold, [a, null], 0, 200, ranges)).toMatch(/Hold/);
+    expect(modeProblem(tapHold, [[0, 0xff, 0xff], a], 0, 200, ranges)).toMatch(/Tap/);
+    expect(modeProblem(nRapid, [a, null], 5, 50, ranges)).toBeNull();
+  });
+
+  it('checks count and time only where the mode uses them', () => {
+    expect(modeProblem(tapHold, [a, a], 0, 4, ranges)).toMatch(/Hold after must be 5–5000 ms/);
+    expect(modeProblem(nRapid, [a, null], 1001, 50, ranges)).toMatch(/Taps must be 1–1000/);
+    expect(modeProblem(nRapid, [a, null], 2.5, 50, ranges)).toMatch(/Taps/);
+    expect(modeProblem(nRapid, [a, null], 1000, 5000, ranges)).toBeNull();
   });
 });
