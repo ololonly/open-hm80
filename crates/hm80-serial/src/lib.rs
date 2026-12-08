@@ -8,7 +8,7 @@ use std::io::{self, Read, Write};
 use std::ops::ControlFlow;
 use std::time::Duration;
 
-use hm80_core::{Host, Packet, PacketReader, USB_PRODUCT_ID, USB_VENDOR_ID};
+use hm80_core::{CalibrationCommand, Host, Packet, PacketReader, USB_PRODUCT_ID, USB_VENDOR_ID};
 use serialport::{SerialPort, SerialPortType};
 
 /// Why the keyboard could not be reached.
@@ -110,6 +110,8 @@ pub struct Outgoing {
     pub lighting: bool,
     /// Write the global settings block ([`Host::globals_packet`]).
     pub globals: bool,
+    /// Start or stop calibration ([`Host::calibration_packet`]).
+    pub calibration: Option<CalibrationCommand>,
 }
 
 /// Like [`listen`], but the connection may become active: `turn` gets `&mut Host` after every read (timeouts
@@ -148,6 +150,9 @@ pub fn serve(
             if let Some(packet) = host.globals_packet() {
                 send(&mut port, &packet)?;
             }
+        }
+        if let Some(packet) = out.calibration.and_then(|command| host.calibration_packet(command)) {
+            send(&mut port, &packet)?;
         }
     }
 }
@@ -263,7 +268,7 @@ mod tests {
         if host.mode() == Mode::Listen && host.activation_blocker().is_none() {
             host.activate(profile()).expect("no blocker");
         }
-        ControlFlow::Continue(Outgoing { lighting: true, globals: true })
+        ControlFlow::Continue(Outgoing { lighting: true, globals: true, calibration: None })
     }
 
     fn packets(bytes: &[u8]) -> Vec<Packet> {
@@ -281,7 +286,11 @@ mod tests {
             turns += 1;
             assert_eq!(host.mode(), Mode::Listen);
             host.set_lighting(0, [1, 2, 3, 4, 5]);
-            ControlFlow::Continue(Outgoing { lighting: true, globals: true })
+            ControlFlow::Continue(Outgoing {
+                lighting: true,
+                globals: true,
+                calibration: Some(CalibrationCommand::Start),
+            })
         })
         .expect("the stream ends cleanly");
         assert_eq!(turns, 6);
@@ -340,6 +349,26 @@ mod tests {
             assert!(written[..LAYERS].iter().all(|p| p[0] == cmd::LIGHTING));
             assert_eq!(written[LAYERS][0], cmd::GLOBALS);
         }
+    }
+
+    #[test]
+    fn serve_writes_a_calibration_command_once_after_the_turn() {
+        let mut port = Recorder::new(vec![greeting([2, 5, 9]), heartbeat(0xff, 0).to_vec()]);
+        let mut turns = 0;
+        serve(&mut port, |host| {
+            turns += 1;
+            let _ = eager(host);
+            let calibration = match turns {
+                1 => Some(CalibrationCommand::Start),
+                _ => Some(CalibrationCommand::Stop),
+            };
+            ControlFlow::Continue(Outgoing { calibration, ..Outgoing::default() })
+        })
+        .expect("the stream ends cleanly");
+        let written = packets(&port.written);
+        assert_eq!(written[0], hm80_core::pkt(&[cmd::CALIBRATION, 1]), "the first turn's start, before any hello");
+        assert_eq!(written[1][0], cmd::HEARTBEAT, "the hello for the second read's heartbeat");
+        assert_eq!(written[2..], [hm80_core::pkt(&[cmd::CALIBRATION, 0])], "then that turn's stop");
     }
 
     #[test]
