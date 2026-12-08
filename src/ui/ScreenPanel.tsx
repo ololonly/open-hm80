@@ -3,6 +3,7 @@ import type { ScreenImage, ScreenState, SessionState } from '../session/session'
 import { session } from '../session/useSession';
 import { SCREEN_HEIGHT, SCREEN_MAX_FRAMES, SCREEN_WIDTH } from './constants';
 import { fitScreen, formatDuration, screenSizes, uploadEstimate } from './format';
+import { InspectorFooter } from './Inspector';
 
 const STATE_TEXT: Record<ScreenState, string> = {
   waiting: 'The keyboard is erasing its stored image. It asks for the new one when it is done.',
@@ -206,7 +207,7 @@ export function ScreenPanel({ state }: { state: SessionState }) {
           </p>
         </>
       )}
-      <div className="row">
+      <InspectorFooter result={problem ? { text: problem, tone: 'warn' } : null}>
         {running ? (
           <button onClick={() => report(session.cancelScreenUpload())}>Cancel</button>
         ) : (
@@ -226,7 +227,7 @@ export function ScreenPanel({ state }: { state: SessionState }) {
             Upload
           </button>
         )}
-      </div>
+      </InspectorFooter>
       {!state.liveSettings && !running && (
         <p className="note">Uploading needs the keyboard syncing and its settings reported.</p>
       )}
@@ -249,7 +250,6 @@ export function ScreenPanel({ state }: { state: SessionState }) {
           {running && <p className="note">Other settings are locked until the upload ends.</p>}
         </>
       )}
-      {problem && <p className="note warn">{problem}</p>}
     </section>
   );
 }

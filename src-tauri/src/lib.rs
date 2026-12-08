@@ -131,7 +131,7 @@ fn get_modes() -> ModesView {
 }
 
 /// Give `keys` on `layer` key mode `mode` (the record's mode byte) with its action, second action, count and time
-/// in ms. Values the mode does not use are ignored.
+/// in ms, and whether the firmware adds 1-5 ms at random to each wait. Values the mode does not use are ignored.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn set_key_mode(
@@ -143,8 +143,9 @@ fn set_key_mode(
     action2: Option<[u8; 3]>,
     count: u16,
     time: u16,
+    jitter: bool,
 ) -> Result<(), String> {
-    with_core(&app, |core| core.set_mode(layer, &keys, KeyMode::from(mode), action, action2, count, time))
+    with_core(&app, |core| core.set_mode(layer, &keys, KeyMode::from(mode), action, action2, count, time, jitter))
 }
 
 /// Put `keys` on `layer` back to their factory assignment.
@@ -261,6 +262,14 @@ fn cancel_screen_upload(app: AppHandle) {
     with_core(&app, sync::Core::cancel_screen_upload);
 }
 
+/// Check for updates now, like the tray's Check for updates: the answer is a dialog, and installing keeps every
+/// refusal the tray path has.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn check_for_updates(app: AppHandle) {
+    update::check_now(&app);
+}
+
 /// Stop a calibration run so the keyboard is not left measuring, and cancel a screen upload so it is not left
 /// waiting for chunks, then wait up to `wait` for the core thread to write that. The wait is bounded: a stalled port
 /// must not hang the caller. Returns whether it was written (or nothing had to be).
@@ -344,7 +353,8 @@ pub fn run() {
             start_calibration,
             stop_calibration,
             start_screen_upload,
-            cancel_screen_upload
+            cancel_screen_upload,
+            check_for_updates
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Tauri application");

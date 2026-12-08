@@ -52,7 +52,12 @@ Therefore, and not to be weakened for convenience or simpler code:
 
 - `src/` — the React UI of the desktop window. It runs only inside Tauri and has no protocol code: it follows the
   core's snapshots, reads the shown profile as structured data (`get_profile`) and sends commands
-  (`src/session/session.ts`). Drawing geometry and display helpers live in `src/ui`.
+  (`src/session/session.ts`). Drawing geometry and display helpers live in `src/ui`. The window shell follows the
+  redesign mockups (tokens in `src/styles.css`, dark only, system fonts, no network): `Header.tsx` (status pill and
+  detail from `status.ts`, Import/Export, the Details popover with the app version and `check_for_updates`, which
+  reuses `update::check_now`, and the sections in three groups), `LayerBar.tsx`, `LiveBar.tsx`, and the inspector,
+  whose panels put their result text and buttons in its fixed footer through `InspectorFooter` (`Inspector.tsx`).
+  Not yet verified on screen.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.
@@ -70,12 +75,14 @@ Therefore, and not to be weakened for convenience or simpler code:
   Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
   refuses any edit that takes the last Fn key off a layer among 0-4 that had one; hardware-verified. Key modes
   (`set_key_mode` / `get_modes`, table in `hm80-core` `MODES`) go through the same path: keys bound to a layer or Fn
-  function only take Press, and Press removes a mode without a trace; hardware-verified. Global settings change one
+  function only take Press, and Press removes a mode without a trace; hardware-verified. The random 1-5 ms delay (jitter, bit 15 of `time`, `gui.py:1133-1135`) is
+  a `set_key_mode` argument for the modes whose `ModeSpec::jitter` is set (Press/Release, N Rapid fire, Rapid fire) and
+  dropped for the others; the Keys tab checkbox reads and sets it. Not yet verified on hardware. Global settings change one
   at a time (`GlobalEdit` in `hm80-core`, `Core::set_global`): each command queues an edit that the next turn applies
   to the block the keyboard reported last, so its own layer and screen page changes survive; refused until settings
-  are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD tab) and switching the keyboard's layer from a
+  are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD section) and switching the keyboard's layer from a
   layer tab (`set_active_layer`) use it; hardware-verified.
-  The calibration table is shown on the Calibration tab (`Host::calibration()`, `get_calibration` with a `calibrationRev`
+  The calibration table is shown on the Calibration section (`Host::calibration()`, `get_calibration` with a `calibrationRev`
   in the snapshot, empty after a disconnect). Hardware-verified: the keyboard sends the whole table on every
   connection without the hello flag. Running calibration (`start_calibration` / `stop_calibration`, refused unless
   settings are live) sends only `19 01` (start) and `19 00` (stop and save), built by `Host::calibration_packet` only
@@ -84,7 +91,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   Quit send the stop first (Quit waits at most 1 s for it to be written); a disconnect or a halt ends the run (the
   keyboard discards an unsaved run when unplugged); updates are refused while calibrating. Keys reported in the
   single-key form (`0xFE`) during a run are marked `measured`. Hardware-verified: calibration runs without the hello flag.
-  Screen images (Screen tab, PNG/JPG/BMP stills and animated GIFs): the window decodes the file (GIF frames with
+  Screen images (Screen section, PNG/JPG/BMP stills and animated GIFs): the window decodes the file (GIF frames with
   WebCodecs `ImageDecoder`, which yields whole composited frames in Chromium) and scales it to fit 240×135 on a canvas,
   and sends the RGBA pixels of all frames as the raw IPC body of `start_screen_upload` (`tauri::ipc::Request`,
   `InvokeBody::Raw`; size, frames, delay, alpha and extension as headers), never as a JSON array; `hm80-core`

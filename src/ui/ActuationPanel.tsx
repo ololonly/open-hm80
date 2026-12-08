@@ -3,6 +3,7 @@ import type { ProfileView } from '../session/session';
 import { session } from '../session/useSession';
 import { ACTUATION_PRESETS } from './constants';
 import { actuationProblem, mm, type ActuationValues } from './format';
+import { InspectorFooter, type Result } from './Inspector';
 import { KEY_LABELS } from './layout';
 
 interface Props {
@@ -28,7 +29,7 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
   const id = useId();
   const first = selected[0];
   const [values, setValues] = useState<ActuationValues>({ init: 0, press: 200, release: 200 });
-  const [applied, setApplied] = useState<string | null>(null);
+  const [applied, setApplied] = useState<Result | null>(null);
 
   // Selecting keys loads the form from the first of them.
   useEffect(() => {
@@ -50,15 +51,17 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
     try {
       await session.setActuation(layer, selected, values);
     } catch (e) {
-      setApplied(e instanceof Error ? e.message : String(e));
+      setApplied({ text: e instanceof Error ? e.message : String(e), tone: 'warn' });
       return;
     }
     const sensitive = values.press < 20 || values.release < 20 ? ' Values under 0.20 mm are very sensitive and may chatter.' : '';
-    setApplied(
-      `Applied to ${selected.length} key${selected.length === 1 ? '' : 's'} on ${profile.names[layer]}. ` +
+    setApplied({
+      text:
+        `Applied to ${selected.length} key${selected.length === 1 ? '' : 's'} on ${profile.names[layer]}. ` +
         (syncing ? 'The keyboard picks it up within a second.' : 'It is sent when you start syncing.') +
         sensitive,
-    );
+      tone: 'ok',
+    });
   };
 
   return (
@@ -97,20 +100,23 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
           </button>
         ))}
       </div>
-      <div className="row">
+      <InspectorFooter
+        result={
+          problem
+            ? { text: problem, tone: 'warn' }
+            : (applied ?? {
+                text: !selected.length
+                  ? 'Select keys on the keyboard. Shift-click adds to the selection.'
+                  : pending
+                    ? 'Not applied yet. The keyboard keeps its current values until you apply.'
+                    : 'The selected keys already have these values.',
+              })
+        }
+      >
         <button className="primary" disabled={!selected.length || problem !== null || !pending} onClick={() => void apply()}>
-          {selected.length ? `Apply to ${selected.length} selected key${selected.length === 1 ? '' : 's'}` : 'Apply to selected keys'}
+          {selected.length ? `Apply to ${selected.length} key${selected.length === 1 ? '' : 's'}` : 'Apply to selected keys'}
         </button>
-      </div>
-      <p className={`note${problem ? ' warn' : ''}`}>
-        {problem ??
-          applied ??
-          (!selected.length
-            ? 'Select keys on the keyboard above. Shift-click adds to the selection.'
-            : pending
-              ? 'Not applied yet. The keyboard keeps its current values until you apply.'
-              : 'The selected keys already have these values.')}
-      </p>
+      </InspectorFooter>
     </section>
   );
 }

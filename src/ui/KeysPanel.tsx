@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { ActionGroup, KeyRecord, Modes, ProfileView, SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { isRemapped, modeProblem, sameAction } from './format';
+import { InspectorFooter } from './Inspector';
 import { KEY_LABELS } from './layout';
 
 interface Props {
@@ -27,6 +28,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
   const [slot, setSlot] = useState<0 | 1>(0);
   const [count, setCount] = useState(10);
   const [time, setTime] = useState(10);
+  const [jitter, setJitter] = useState(false);
   const [picking, setPicking] = useState(false);
   const [note, setNote] = useState<Note>(null);
 
@@ -51,6 +53,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
     setSlot(0);
     setCount(key.count);
     setTime(key.time);
+    setJitter(key.jitter);
     // Only when another key or layer is shown, not when the profile changes after an edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first, layer, modes]);
@@ -97,7 +100,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
     if (press) {
       if (chosen) void run(session.assignAction(layer, selected, chosen), `${labelOf(chosen)} set on`);
     } else if (spec && slots[0]) {
-      const values = { mode, action: slots[0], action2: spec.action2 ? slots[1] : null, count, time };
+      const values = { mode, action: slots[0], action2: spec.action2 ? slots[1] : null, count, time, jitter };
       void run(session.setKeyMode(layer, selected, values), `${spec.name} set on`);
     }
   };
@@ -197,6 +200,15 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
           )}
         </>
       )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!spec?.jitter && jitter}
+          disabled={!spec?.jitter}
+          onChange={(e) => (setJitter(e.target.checked), setNote(null))}
+        />
+        <span className={spec?.jitter ? undefined : 'dim'}>Random 1–5 ms delay{spec?.jitter ? '' : ' (not for this mode)'}</span>
+      </label>
       <div className="row">
         <button
           aria-pressed={picking}
@@ -223,7 +235,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
           </div>
         </div>
       ))}
-      <div className="row">
+      <InspectorFooter result={shown && { text: shown.text, tone: note ? (note.warn ? 'warn' : 'ok') : undefined }}>
         <button
           className="primary"
           disabled={!selected.length || locked || (press ? !chosen : !spec || problem !== null)}
@@ -238,8 +250,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
         >
           Restore default
         </button>
-      </div>
-      {shown && <p className={`note${shown.warn ? ' warn' : ''}`}>{shown.text}</p>}
+      </InspectorFooter>
     </section>
   );
 }

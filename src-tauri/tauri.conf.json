@@ -14,7 +14,7 @@
         "label": "main",
         "title": "HM80 configurator",
         "width": 1360,
-        "height": 940,
+        "height": 880,
         "minWidth": 1100,
         "minHeight": 700,
         "create": false

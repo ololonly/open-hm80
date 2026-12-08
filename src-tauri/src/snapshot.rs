@@ -225,6 +225,8 @@ pub struct ModeView {
     pub action2: Option<&'static str>,
     pub count: Option<&'static str>,
     pub time: Option<&'static str>,
+    /// Whether the mode takes the random 1-5 ms delay.
+    pub jitter: bool,
 }
 
 /// Every mode the app can set, and the ranges of count and time where a mode uses them.
@@ -249,6 +251,7 @@ pub fn modes() -> ModesView {
                 action2: m.action2,
                 count: m.count,
                 time: m.time,
+                jitter: m.jitter,
             })
             .collect(),
         count: [*COUNT_RANGE.start(), *COUNT_RANGE.end()],
@@ -464,7 +467,7 @@ mod tests {
         assert_eq!(
             json["modes"][2],
             serde_json::json!({ "mode": 2, "name": "Short/Long", "tag": "S/L", "action": "Tap", "action2": "Hold",
-                                "count": null, "time": "Hold after" })
+                                "count": null, "time": "Hold after", "jitter": false })
         );
     }
 
