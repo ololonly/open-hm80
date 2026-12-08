@@ -10,6 +10,7 @@ use crate::constants::{
     FN_LAYER, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NAME_LEN, NKEYS, OFF_GLOBALS, OFF_KEYS, OFF_LIGHTING, OFF_NAMES,
     PROFILE_SIZE, RECORD_SIZE, SLOTS,
 };
+use crate::globals::{socd_pairs, GlobalEdit, GlobalsProblem};
 use crate::packet::array;
 
 /// First byte of the state struct of an HM80 profile.
@@ -86,6 +87,8 @@ pub enum ProfileError {
     },
     /// The key binding cannot be written.
     Binding(BindingProblem),
+    /// The global settings edit is refused.
+    Globals(GlobalsProblem),
 }
 
 impl fmt::Display for ProfileError {
@@ -100,6 +103,7 @@ impl fmt::Display for ProfileError {
                 write!(f, "{value} does not fit {field:?} (max {})", field.max())
             }
             Self::Binding(problem) => write!(f, "the key binding cannot be written: {problem:?}"),
+            Self::Globals(problem) => write!(f, "the global setting cannot be changed: {problem:?}"),
         }
     }
 }
@@ -414,5 +418,45 @@ impl Profile {
     /// Store the global settings block.
     pub fn set_globals(&mut self, globals: [u8; GLOBALS_SIZE]) {
         self.raw[OFF_GLOBALS..OFF_GLOBALS + GLOBALS_SIZE].copy_from_slice(&globals);
+    }
+
+    /// SOCD pair `pair` of `layer`: two key indices, or `None` if the slot is unset.
+    ///
+    /// # Errors
+    /// If the layer has no SOCD pairs or there is no such pair slot.
+    pub fn socd_pair(&self, layer: usize, pair: usize) -> Result<Option<[usize; 2]>, ProfileError> {
+        GlobalEdit::SocdPair { layer, pair, keys: None }.check().map_err(ProfileError::Globals)?;
+        Ok(socd_pairs(&self.globals())[layer][pair].map(|keys| keys.map(usize::from)))
+    }
+
+    /// Set SOCD pair `pair` of `layer` to two keys, or clear it with `None`, through [`Profile::edit_globals`].
+    ///
+    /// # Errors
+    /// See [`Profile::edit_globals`].
+    pub fn set_socd_pair(&mut self, layer: usize, pair: usize, keys: Option<[usize; 2]>) -> Result<(), ProfileError> {
+        self.edit_globals(GlobalEdit::SocdPair { layer, pair, keys })
+    }
+
+    /// Change one setting of the global block, after [`GlobalEdit::check`]. An SOCD pair also needs both keys to
+    /// have the same travel on layer 0 and neither key to be in the layer's other pair, as in the reference.
+    ///
+    /// # Errors
+    /// The first rule the edit breaks.
+    pub fn edit_globals(&mut self, edit: GlobalEdit) -> Result<(), ProfileError> {
+        edit.check().map_err(ProfileError::Globals)?;
+        if let GlobalEdit::SocdPair { layer, pair, keys: Some([a, b]) } = edit {
+            if self.get(0, a, Field::Travel)? != self.get(0, b, Field::Travel)? {
+                return Err(ProfileError::Globals(GlobalsProblem::TravelDiffers));
+            }
+            if let Some(other) = self.socd_pair(layer, 1 - pair)? {
+                if let Some(&key) = [a, b].iter().find(|k| other.contains(k)) {
+                    return Err(ProfileError::Globals(GlobalsProblem::InOtherPair(key)));
+                }
+            }
+        }
+        let mut globals = self.globals();
+        edit.apply(&mut globals);
+        self.set_globals(globals);
+        Ok(())
     }
 }

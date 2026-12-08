@@ -707,3 +707,38 @@ fn the_catalog_offers_exactly_the_known_actions_with_the_references_names() {
     assert_eq!(Action([3, 13, 0xff]).label(), "03 0D FF", "unknown actions are shown as bytes");
     assert_eq!(Action([0, 4, 0]).label(), "00 04 00");
 }
+
+#[test]
+fn socd_pairs_are_validated_against_the_profile() {
+    use hm80_core::{GlobalEdit, GlobalsProblem, SOCD_LAYERS};
+    const A: usize = 47;
+    const D: usize = 49;
+    const W: usize = 32;
+    fn refused<T>(problem: GlobalsProblem) -> Result<T, ProfileError> {
+        Err(ProfileError::Globals(problem))
+    }
+    let mut p = factory();
+    assert_eq!(p.socd_pair(0, 0), Ok(None), "the factory has no pairs");
+    assert_eq!(p.socd_pair(SOCD_LAYERS, 0), refused(GlobalsProblem::NoSuchLayer(SOCD_LAYERS)));
+
+    p.set_socd_pair(1, 0, Some([A, D])).expect("valid");
+    assert_eq!(p.socd_pair(1, 0), Ok(Some([A, D])));
+    assert_eq!(p.globals()[13..15], [47, 49], "9 + 1*4 + 0*2");
+    assert_eq!(p.set_socd_pair(1, 1, Some([W, D])), refused(GlobalsProblem::InOtherPair(D)));
+    p.set_socd_pair(0, 1, Some([W, D])).expect("pairs of other layers do not matter");
+    p.set_socd_pair(1, 0, Some([D, W])).expect("a pair is replaced, not checked against itself");
+    assert_eq!(p.set_socd_pair(1, 0, Some([A, A])), refused(GlobalsProblem::SameKey));
+    assert_eq!(p.set_socd_pair(1, 0, Some([A, NKEYS])), refused(GlobalsProblem::NoSuchKey(NKEYS)));
+
+    p.set(0, W, Field::Travel, 400).expect("a key");
+    assert_eq!(p.set_socd_pair(2, 0, Some([A, W])), refused(GlobalsProblem::TravelDiffers));
+    p.set(3, A, Field::Travel, 400).expect("a key");
+    assert_eq!(p.set_socd_pair(2, 0, Some([A, W])), refused(GlobalsProblem::TravelDiffers), "layer 0 counts");
+
+    let before = p.globals();
+    p.set_socd_pair(1, 0, None).expect("clearing");
+    assert_eq!(p.socd_pair(1, 0), Ok(None));
+    assert_eq!(p.globals()[13..15], [0xff, 0xff]);
+    assert_eq!((&p.globals()[..13], &p.globals()[15..]), (&before[..13], &before[15..]), "nothing else changes");
+    assert_eq!(p.edit_globals(GlobalEdit::ActiveLayer(5)), refused(GlobalsProblem::NoSuchLayer(5)));
+}
