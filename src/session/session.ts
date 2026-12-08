@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { LAYERS } from '../ui/constants';
@@ -183,6 +184,8 @@ export type Phase = 'disconnected' | 'listening' | 'active';
 
 export interface SessionState extends Omit<CoreSnapshot, 'phase' | 'lighting' | 'globals'> {
   phase: Phase;
+  /** Disconnected because another program holds the port (the hint is in `error`). */
+  busy: boolean;
   /** When the keyboard last asked for a firmware image (ms since epoch). Survives its replug cycle. */
   firmwareRequestSeenAt: number | null;
   /** Per-layer lighting as the keyboard reported it; null until it arrives (active mode only). */
@@ -401,6 +404,14 @@ export class Session {
     await call('set_win_lock', { layer, locked });
   }
 
+  /** The app's version, from Cargo.toml. */
+  appVersion = (): Promise<string> => getVersion();
+
+  /** Check for updates like the tray item does; the core answers with a dialog and keeps all its refusals. */
+  async checkForUpdates(): Promise<void> {
+    await call('check_for_updates');
+  }
+
   private publish(core: CoreSnapshot): void {
     this.core = core;
     // The profile does not ride in the snapshot; fetch it when it changes.
@@ -442,6 +453,7 @@ export class Session {
       ...core,
       // The busy hint travels in `error`, which the UI shows while disconnected.
       phase: core.phase === 'busy' ? 'disconnected' : core.phase,
+      busy: core.phase === 'busy',
       firmwareRequestSeenAt: this.firmwareRequestSeenAt,
       lighting: core.lighting.map((s) => (s ? Uint8Array.from(s) : null)),
       globals: core.globals ? Uint8Array.from(core.globals) : null,

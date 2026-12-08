@@ -1,5 +1,5 @@
 //! Updates from the GitHub releases: checked in the background shortly after start and then every few hours, and
-//! from the tray menu. An update is only installed after the user agrees in a dialog.
+//! from the tray menu and the window's Details. An update is only installed after the user agrees in a dialog.
 //!
 //! Every check runs on one thread, so two dialogs never overlap. A failed background check says nothing; the app
 //! keeps running and syncing whatever goes wrong before the installer starts.
@@ -110,18 +110,17 @@ fn ask(app: &AppHandle, update: &Update) -> bool {
 
 fn install(app: &AppHandle, update: &Update) {
     if lock(app).snapshot().pending_import.is_some() {
-        let text = "Confirm or discard the imported profile first, then choose Check for updates in the tray menu.";
+        let text = "Confirm or discard the imported profile first, then check for updates again.";
         message(app, MessageDialogKind::Warning, text);
         return;
     }
     if lock(app).snapshot().calibrating {
-        let text = "Stop calibration first (Stop and save), then choose Check for updates in the tray menu.";
+        let text = "Stop calibration first (Stop and save), then check for updates again.";
         message(app, MessageDialogKind::Warning, text);
         return;
     }
     if lock(app).screen_running() {
-        let text =
-            "Wait for the screen upload to finish (or cancel it), then choose Check for updates in the tray menu.";
+        let text = "Wait for the screen upload to finish (or cancel it), then check for updates again.";
         message(app, MessageDialogKind::Warning, text);
         return;
     }
