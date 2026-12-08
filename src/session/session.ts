@@ -39,6 +39,22 @@ export interface KeyRecord {
   action2: [number, number, number];
   count: number;
   time: number;
+  /** A short name for `action`; unknown actions are shown as their bytes. */
+  label: string;
+  /** The action the key has out of the box on this layer. */
+  factory: [number, number, number];
+}
+
+/** An action a key can be given: `ActionChoice` in src-tauri/src/snapshot.rs. */
+export interface ActionChoice {
+  action: [number, number, number];
+  label: string;
+}
+
+/** A group of actions a key can be given, as the core offers them. */
+export interface ActionGroup {
+  name: string;
+  actions: ActionChoice[];
 }
 
 /** The profile shown (`ProfileView`): layer names, and `keys[layer][key]` for every key drawn. */
@@ -190,6 +206,21 @@ export class Session {
   /** Set actuation and rapid trigger distances of keys on a layer. @throws Error if refused. */
   async setActuation(layer: number, keys: readonly number[], values: ActuationValues): Promise<void> {
     await call('set_actuation', { layer, keys, ...values });
+  }
+
+  /** Every action a key can be given, grouped and named. */
+  async getActions(): Promise<ActionGroup[]> {
+    return call<ActionGroup[]>('get_actions');
+  }
+
+  /** Make keys on a layer plain keys sending `action`. @throws Error if refused (e.g. the last Fn key). */
+  async assignAction(layer: number, keys: readonly number[], action: readonly number[]): Promise<void> {
+    await call('assign_action', { layer, keys, action });
+  }
+
+  /** Put keys on a layer back to their factory assignment. @throws Error if refused. */
+  async restoreKeys(layer: number, keys: readonly number[]): Promise<void> {
+    await call('restore_keys', { layer, keys });
   }
 
   /** Write one layer's lighting struct to the keyboard and keep the profile in step. */

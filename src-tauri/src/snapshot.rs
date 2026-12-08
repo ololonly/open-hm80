@@ -1,4 +1,7 @@
-use hm80_core::{Field, FirmwareVersion, HaltReason, Host, Mode, Profile, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NKEYS};
+use hm80_core::{
+    Action, Field, FirmwareVersion, HaltReason, Host, KeyBinding, Mode, Profile, CATALOG, GLOBALS_SIZE, LAYERS,
+    LIGHTING_SIZE, NKEYS,
+};
 use serde::Serialize;
 
 use crate::sync::Attention;
@@ -96,7 +99,7 @@ pub struct Snapshot {
 }
 
 /// One per-key record with every field, for the window. Distances are in 0.01 mm.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KeyRecord {
     pub travel: u16,
     pub init: u16,
@@ -108,6 +111,36 @@ pub struct KeyRecord {
     pub action2: [u8; 3],
     pub count: u16,
     pub time: u16,
+    /// A short name for `action` ([`Action::label`]).
+    pub label: String,
+    /// The action the key has out of the box on this layer ([`KeyBinding::factory`]).
+    pub factory: [u8; 3],
+}
+
+/// An action the app offers, with its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ActionChoice {
+    pub action: [u8; 3],
+    pub label: &'static str,
+}
+
+/// A group of actions the app offers ([`CATALOG`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ActionGroupView {
+    pub name: &'static str,
+    pub actions: Vec<ActionChoice>,
+}
+
+/// Every action a key can be given, grouped.
+#[must_use]
+pub fn catalog() -> Vec<ActionGroupView> {
+    CATALOG
+        .iter()
+        .map(|group| ActionGroupView {
+            name: group.name,
+            actions: group.actions().map(|(action, label)| ActionChoice { action: action.0, label }).collect(),
+        })
+        .collect()
 }
 
 /// The profile as the window shows it: the layer names, and `keys[layer][key]` for every real key.
@@ -134,6 +167,8 @@ impl ProfileView {
                 action2,
                 count: get(Field::Count),
                 time: get(Field::Time),
+                label: Action(action).label(),
+                factory: KeyBinding::factory(layer, key).expect("a real key").action.0,
             }
         };
         Self {
@@ -261,14 +296,27 @@ mod tests {
                 action: [0x00, 0x04, 0xff],
                 action2: [0x00, 0x07, 0xff],
                 count: 10,
-                time: 10
+                time: 10,
+                label: "A".into(),
+                factory: [0x00, 0x04, 0xff],
             }
         );
+        assert_eq!((view.keys[5][60].label.as_str(), view.keys[5][60].factory), ("L1", [4, 2, 0xff]));
+        assert_eq!(view.keys[5][0].label, "Nothing");
 
         let json = serde_json::to_value(&view).expect("serializes");
         assert_eq!(json["names"][5], "Fn");
         assert_eq!(json["keys"][0][47]["action2"], serde_json::json!([0, 7, 255]));
         assert_eq!(json["keys"][5][83]["travel"], view.keys[5][83].travel);
+        assert_eq!(json["keys"][0][47]["label"], "A");
+    }
+
+    #[test]
+    fn the_catalog_serializes_for_the_window() {
+        let json = serde_json::to_value(catalog()).expect("serializes");
+        assert_eq!(json[0]["name"], "Keys");
+        assert_eq!(json[0]["actions"][0], serde_json::json!({ "action": [0, 4, 255], "label": "A" }));
+        assert_eq!(json.as_array().map(Vec::len), Some(CATALOG.len()));
     }
 
     #[test]

@@ -5,8 +5,8 @@
 //! turn (at most 200 ms later, the port's read timeout) hands the result to the host.
 
 use hm80_core::{
-    ActivationBlocker, Actuation, ActuationProblem, Field, FirmwareVersion, Host, Identity, Mode, Profile,
-    GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NKEYS,
+    Action, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field, FirmwareVersion, Host, Identity,
+    KeyBinding, KeyMode, Mode, Profile, ProfileError, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NKEYS,
 };
 use hm80_serial::Outgoing;
 use serde::Serialize;
@@ -132,6 +132,29 @@ fn describe(problem: ActuationProblem) -> String {
         ActuationProblem::ResetBeyondTravel { release, travel } => {
             format!("Reset is {} mm, deeper than the key travel ({} mm).", mm(release), mm(travel))
         }
+    }
+}
+
+/// A refused binding in words for the user.
+fn binding_failed(e: &ProfileError) -> String {
+    match e {
+        ProfileError::Binding(BindingProblem::UnknownAction(action)) => {
+            format!("{} is not an action this app can assign.", action.label())
+        }
+        other => other.to_string(),
+    }
+}
+
+/// The project's Fn guard: an edit may not take the last Fn key off a layer among 0-4 that had one, or the Fn layer
+/// (with its layer and lighting keys) could no longer be reached from it. Layers already without Fn are not checked.
+fn keeps_fn(before: &Profile, after: &Profile) -> Result<(), String> {
+    let (had, has) = (before.fn_reachable(), after.fn_reachable());
+    match (0..had.len()).find(|&layer| had[layer] && !has[layer]) {
+        Some(layer) => Err(format!(
+            "Refused: {} would be left without an Fn key, so the Fn layer could not be reached from it. Put Fn on              another key of this layer first.",
+            after.name(layer).map_err(|e| e.to_string())?
+        )),
+        None => Ok(()),
     }
 }
 
@@ -332,7 +355,57 @@ impl Core {
         if draft == *current {
             return Ok(());
         }
+        keeps_fn(current, &draft)?;
         self.commit(draft)
+    }
+
+    /// Change what `keys` on `layer` do, one key at a time through [`Profile::set_binding`].
+    fn bind(
+        &mut self,
+        layer: usize,
+        keys: &[usize],
+        binding: impl Fn(&Profile, usize) -> Result<KeyBinding, ProfileError>,
+    ) -> Result<(), String> {
+        if keys.is_empty() {
+            return Err("Select at least one key.".into());
+        }
+        self.edit(|draft| {
+            for &key in keys {
+                if key >= NKEYS {
+                    return Err(format!("There is no key {key}."));
+                }
+                let binding = binding(draft, key).map_err(|e| binding_failed(&e))?;
+                draft.set_binding(layer, key, binding).map_err(|e| binding_failed(&e))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Make `keys` on `layer` plain keys sending `action`, like the reference's `assign_key`: mode Press, no second
+    /// action, count and time kept, jitter cleared (Press has none, so the check would refuse it).
+    ///
+    /// # Errors
+    /// If not syncing, a key or the layer does not exist, the action is not known, or Fn would be lost.
+    pub fn assign(&mut self, layer: usize, keys: &[usize], action: [u8; 3]) -> Result<(), String> {
+        self.bind(layer, keys, |draft, key| {
+            let stored = draft.binding(layer, key)?;
+            Ok(KeyBinding {
+                mode: KeyMode::Press,
+                action: Action(action),
+                action2: Action::NONE,
+                jitter: false,
+                ..stored
+            })
+        })
+    }
+
+    /// Put `keys` on `layer` back to what they do out of the box ([`KeyBinding::factory`]: mode, actions, count,
+    /// time). Only the key assignment changes; actuation and everything else stay.
+    ///
+    /// # Errors
+    /// If not syncing, a key or the layer does not exist, or Fn would be lost.
+    pub fn restore(&mut self, layer: usize, keys: &[usize]) -> Result<(), String> {
+        self.bind(layer, keys, |_, key| KeyBinding::factory(layer, key))
     }
 
     /// Set actuation and rapid trigger distances of `keys` on `layer`, checked against each key's travel.
@@ -695,6 +768,101 @@ mod tests {
         assert!(core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).is_err());
         core.discard_import();
         core.set_actuation(0, &[1], Actuation { init: 0, press: 50, release: 50 }).expect("no import pending");
+    }
+
+    const F12: usize = 12;
+    const FN_KEY: usize = 79;
+    const VOL_UP: [u8; 3] = [2, 2, 0xff];
+    const SPACE: [u8; 3] = [0, 0x2c, 0xff];
+
+    #[test]
+    fn assignments_are_saved_handed_to_the_host_and_stay_paired() {
+        let (mut core, mut host, dir) = active_core("assign");
+        assert!(core.assign(3, &[], VOL_UP).unwrap_err().contains("Select"));
+        assert!(core.assign(3, &[F12, 84], VOL_UP).unwrap_err().contains("no key 84"));
+        assert!(core.assign(6, &[F12], VOL_UP).is_err(), "no layer 6");
+        assert!(core.assign(3, &[F12], [3, 13, 0xff]).unwrap_err().contains("not an action"), "Flash is not offered");
+        assert!(core.assign(3, &[F12], [1, 1, 0xff]).unwrap_err().contains("not an action"), "mouse");
+        assert_eq!(host.profile(), Some(&profile(100)), "refused edits change nothing");
+
+        core.assign(3, &[F12, 0], VOL_UP).expect("valid");
+        core.turn(&mut host);
+        let edited = host.profile().expect("active").clone();
+        let factory = KeyBinding::factory(3, F12).expect("a key");
+        let assigned = KeyBinding { action: Action(VOL_UP), ..factory };
+        assert_eq!(
+            (edited.binding(3, F12), edited.binding(3, 0)),
+            (Ok(assigned), Ok(KeyBinding { action: Action(VOL_UP), ..factory }))
+        );
+        assert_eq!(edited.binding(2, F12), Ok(factory), "other layers keep theirs");
+        assert_eq!(edited.actuation(3, F12), profile(100).actuation(3, F12), "actuation is untouched");
+        assert_eq!(Store::new(dir.clone()).load_profile(), Loaded::Ok(edited.clone()));
+        assert_eq!(Store::new(dir).load_pairing().map(|p| p.crcs), Some(edited.crcs()));
+
+        core.assign(5, &[0], Action::NONE.0).expect("nothing is assignable");
+        core.turn(&mut host);
+        assert_eq!(host.profile().and_then(|p| p.binding(5, 0).ok()).map(|b| b.action), Some(Action::NONE));
+    }
+
+    #[test]
+    fn restore_puts_back_the_factory_assignment() {
+        let (mut core, mut host, _) = active_core("restore");
+        core.assign(3, &[F12, 13], VOL_UP).expect("valid");
+        core.assign(5, &[60], SPACE).expect("valid");
+        assert!(core.restore(3, &[]).is_err() && core.restore(3, &[84]).is_err() && core.restore(6, &[0]).is_err());
+        core.restore(3, &[F12, 13]).expect("valid");
+        core.restore(5, &[60]).expect("valid");
+        core.turn(&mut host);
+        assert_eq!(host.profile(), Some(&profile(100)), "back to what it was");
+    }
+
+    #[test]
+    fn no_edit_takes_the_last_fn_key_off_a_layer() {
+        let (mut core, mut host, _) = active_core("fn-guard");
+        let refused = core.assign(1, &[FN_KEY], SPACE).unwrap_err();
+        assert!(refused.contains("Layer2") && refused.contains("Fn"), "{refused}");
+        core.assign(1, &[0], Action::FN.0).expect("a second Fn key");
+        core.assign(1, &[FN_KEY], SPACE).expect("Fn is still on Esc");
+        assert!(core.assign(1, &[0], SPACE).unwrap_err().contains("Layer2"));
+        core.assign(5, &[FN_KEY], SPACE).expect("the Fn layer is not guarded");
+        core.turn(&mut host);
+        assert_eq!(host.profile().expect("active").fn_reachable(), [true; 5]);
+    }
+
+    #[test]
+    fn a_layer_already_without_fn_does_not_block_other_edits() {
+        let mut without = profile(100);
+        let space = KeyBinding { action: Action(SPACE), ..KeyBinding::factory(2, FN_KEY).expect("a key") };
+        without.set_binding(2, FN_KEY, space).expect("valid");
+        let (mut core, dir) = core("fn-missing");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        core.import(&without.to_hmc(), "a.hmc").expect("valid");
+        core.confirm_pairing(FW.0).expect("confirmed");
+        core.turn(&mut host);
+        core.assign(2, &[F12], VOL_UP).expect("layer 2 had no Fn to lose");
+        core.assign(0, &[F12], VOL_UP).expect("layer 0 keeps its Fn");
+        assert!(core.assign(0, &[FN_KEY], SPACE).is_err());
+        core.restore(2, &[FN_KEY]).expect("Fn comes back");
+        let Loaded::Ok(stored) = Store::new(dir).load_profile() else { panic!("stored") };
+        assert_eq!(stored.fn_reachable(), [true; 5]);
+    }
+
+    #[test]
+    fn key_assignments_wait_for_syncing_and_a_pending_import() {
+        let (mut core, _) = core("assign-listening");
+        let mut host = stable_host(FW);
+        core.turn(&mut host);
+        core.import(&profile(100).to_hmc(), "a.hmc").expect("valid");
+        assert!(core.assign(3, &[F12], VOL_UP).unwrap_err().contains("syncs"), "listening");
+        assert!(core.restore(3, &[F12]).unwrap_err().contains("syncs"), "listening");
+
+        let (mut core, _, _) = active_core("assign-pending");
+        core.import(&profile(300).to_hmc(), "b.hmc").expect("valid");
+        assert!(core.assign(3, &[F12], VOL_UP).unwrap_err().contains("imported"));
+        assert!(core.restore(3, &[F12]).unwrap_err().contains("imported"));
+        core.discard_import();
+        core.assign(3, &[F12], VOL_UP).expect("no import pending");
     }
 
     #[test]

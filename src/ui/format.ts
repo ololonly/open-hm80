@@ -3,6 +3,15 @@ export const mm = (hundredths: number): string => (hundredths / 100).toFixed(2);
 
 export const formatVersion = (v: readonly number[]): string => v.join('.');
 
+export const sameAction = (a: readonly number[], b: readonly number[]): boolean => a.every((byte, i) => byte === b[i]);
+
+/** Whether a key sends something other than what it sends out of the box on its layer. */
+export const isRemapped = (key: { action: readonly number[]; factory: readonly number[] }): boolean =>
+  !sameAction(key.action, key.factory);
+
+/** Whether an action does nothing (code 0xFF). */
+export const doesNothing = (action: readonly number[]): boolean => action[1] === 0xff;
+
 /** Actuation settings of a key, in 0.01 mm. */
 export interface ActuationValues {
   init: number;

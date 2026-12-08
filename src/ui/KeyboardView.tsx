@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { ProfileView, RealtimeReport } from '../session/session';
-import { mm } from './format';
+import { doesNothing, isRemapped, mm, sameAction } from './format';
 import { BOARD_HEIGHT, BOARD_WIDTH, KEYS, SCREEN_RECT, keyTone } from './layout';
 
 /** Pixels per key unit in the SVG's own coordinate system. */
@@ -18,8 +18,9 @@ interface Props {
 }
 
 /**
- * The keyboard drawn in its stock colorway. Each key shows where it actuates on the layer shown; the key
- * being pressed fills from the top as far as it has travelled.
+ * The keyboard drawn in its stock colorway. Each key shows where it actuates on the layer shown, and what it sends
+ * there if that is not the key's own action (as on the Fn layer), with a dot if the user changed it; the key being
+ * pressed fills from the top as far as it has travelled.
  */
 export const KeyboardView = memo(function KeyboardView(props: Props) {
   const { profile, layer, selected, realtime, screenLines, onSelect } = props;
@@ -56,7 +57,21 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
           const depth = live ? Math.max(0, Math.min(live.depthUm / travel, 1)) : 0;
           const record = profile?.keys[layer]![key.index]!;
           const value = record ? mm(record.init + record.press) : '';
-          const classes = ['key', `key-${keyTone(key.index)}`, isSelected && 'selected', live?.triggered && 'triggered']
+          const remapped = record && isRemapped(record);
+          // A key's own action is what it sends out of the box on the first layer.
+          const named = record && !sameAction(record.action, profile.keys[0]![key.index]!.factory);
+          const legend = named ? record.label : key.label;
+          // Squeeze a long assigned name into the cap (about 7 px per character at the legend's size).
+          const room = w - 16;
+          const fit = named && legend.length * 7 > room ? { textLength: room, lengthAdjust: 'spacingAndGlyphs' } : {};
+          const classes = [
+            'key',
+            `key-${keyTone(key.index)}`,
+            isSelected && 'selected',
+            live?.triggered && 'triggered',
+            remapped && 'remapped',
+            named && doesNothing(record.action) && 'nothing',
+          ]
             .filter(Boolean)
             .join(' ');
           return (
@@ -65,7 +80,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               className={classes}
               role="checkbox"
               aria-checked={isSelected}
-              aria-label={`${key.label}${value ? `, actuates at ${value} millimetres` : ''}`}
+              aria-label={`${key.label}${named ? `, sends ${legend}` : ''}${value ? `, actuates at ${value} millimetres` : ''}`}
               tabIndex={0}
               onClick={(e) => onSelect(key.index, e.shiftKey || e.ctrlKey || e.metaKey)}
               onKeyDown={(e) => {
@@ -77,9 +92,10 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
             >
               <rect className="key-cap" x={x} y={y} width={w} height={h} rx={7} />
               {depth > 0 && <rect className="key-depth" x={x} y={y} width={w} height={h * depth} rx={7} />}
-              <text className="key-label" x={x + 8} y={y + 19}>
-                {key.label}
+              <text className="key-label" x={x + 8} y={y + 19} {...fit}>
+                {legend}
               </text>
+              {remapped && <circle className="key-mark" cx={x + w - 9} cy={y + 10} r={3.5} />}
               <text className="key-value" x={x + w - 8} y={y + h - 9} textAnchor="end">
                 {value}
               </text>

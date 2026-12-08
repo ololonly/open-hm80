@@ -5,9 +5,10 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 
+use crate::binding::{Action, BindingProblem, KeyBinding, KeyMode, JITTER};
 use crate::constants::{
-    GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NAME_LEN, NKEYS, OFF_GLOBALS, OFF_KEYS, OFF_LIGHTING, OFF_NAMES, PROFILE_SIZE,
-    RECORD_SIZE, SLOTS,
+    FN_LAYER, GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, NAME_LEN, NKEYS, OFF_GLOBALS, OFF_KEYS, OFF_LIGHTING, OFF_NAMES,
+    PROFILE_SIZE, RECORD_SIZE, SLOTS,
 };
 use crate::packet::array;
 
@@ -83,6 +84,8 @@ pub enum ProfileError {
         /// The rejected value.
         value: u16,
     },
+    /// The key binding cannot be written.
+    Binding(BindingProblem),
 }
 
 impl fmt::Display for ProfileError {
@@ -96,6 +99,7 @@ impl fmt::Display for ProfileError {
             Self::ValueOutOfRange { field, value } => {
                 write!(f, "{value} does not fit {field:?} (max {})", field.max())
             }
+            Self::Binding(problem) => write!(f, "the key binding cannot be written: {problem:?}"),
         }
     }
 }
@@ -299,6 +303,47 @@ impl Profile {
         self.set(layer, key, Field::Init, u16::from(values.init))?;
         self.set(layer, key, Field::Press, values.press)?;
         self.set(layer, key, Field::Release, values.release)
+    }
+
+    /// What a key does: its mode, actions, count and time, exactly as stored.
+    ///
+    /// # Errors
+    /// If the layer or key slot does not exist.
+    pub fn binding(&self, layer: usize, key: usize) -> Result<KeyBinding, ProfileError> {
+        let [action, action2] = self.actions(layer, key)?;
+        let time = self.get(layer, key, Field::Time)?;
+        Ok(KeyBinding {
+            mode: KeyMode::from(self.raw[Self::record_offset(layer, key)? + Field::Mode.layout().0]),
+            action: Action(action),
+            action2: Action(action2),
+            count: self.get(layer, key, Field::Count)?,
+            time: time & !JITTER,
+            jitter: time & JITTER != 0,
+        })
+    }
+
+    /// Store what a key does, after [`KeyBinding::check`].
+    ///
+    /// # Errors
+    /// If the layer or key slot does not exist, or the binding breaks a rule of [`KeyBinding::check`].
+    pub fn set_binding(&mut self, layer: usize, key: usize, binding: KeyBinding) -> Result<(), ProfileError> {
+        let o = Self::record_offset(layer, key)?;
+        binding.check().map_err(ProfileError::Binding)?;
+        self.raw[o + Field::Mode.layout().0] = binding.mode.into();
+        self.raw[o + 8..o + 11].copy_from_slice(&binding.action.0);
+        self.raw[o + 11..o + 14].copy_from_slice(&binding.action2.0);
+        self.set(layer, key, Field::Count, binding.count)?;
+        self.set(layer, key, Field::Time, binding.time | if binding.jitter { JITTER } else { 0 })
+    }
+
+    /// For each of layers 0-4, whether a key on it still holds Fn ([`Action::FN`] in Press mode), so the Fn layer
+    /// can be reached from it.
+    #[must_use]
+    pub fn fn_reachable(&self) -> [bool; FN_LAYER] {
+        std::array::from_fn(|layer| {
+            (0..NKEYS)
+                .any(|key| self.binding(layer, key).is_ok_and(|b| b.mode == KeyMode::Press && b.action == Action::FN))
+        })
     }
 
     /// CRC-32 of each layer's 84 real key records: what the hello packet carries.

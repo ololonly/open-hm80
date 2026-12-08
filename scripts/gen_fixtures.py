@@ -2,10 +2,13 @@
 Rust core's tests. Run from the repository root.
 
 Usage: python3 -I scripts/gen_fixtures.py <path-to-HM80Driver/hm80/protocol.py>
-The reference file is loaded by path; nothing is imported from the current directory.
+The reference file is loaded by path; nothing is imported from the current directory. gui.py, next to it, is only
+parsed for constants (it imports PySide6), never imported or executed.
 """
+import ast
 import importlib.util
 import json
+import os
 import struct
 import sys
 
@@ -60,6 +63,67 @@ fx = {
     'lighting_packets': [x.hex() for x in ref.lighting_packets(p.lighting(i) for i in range(ref.LAYERS))],
     'globals_packet': ref.globals_packet(p.globals()).hex(),
 }
-with open('tests/fixtures.json', 'w') as f:
+
+# Constants that live only in gui.py, which imports PySide6: read from its syntax tree, never imported or executed.
+gui_path = os.path.join(os.path.dirname(sys.argv[1]), 'gui.py')
+with open(gui_path, encoding='utf-8') as f:
+    gui = {}
+    for node in ast.walk(ast.parse(f.read(), gui_path)):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = ast.unparse(node.targets[0])
+            if target in ('KEY_MODES', 'NO_ACTION'):
+                gui[target] = ast.literal_eval(node.value)
+            elif target == 'MEDIA_KEYS':          # (action, name, icon, Qt icon): only the first two are literals
+                gui[target] = [[ast.literal_eval(e.elts[0]).hex(), ast.literal_eval(e.elts[1])] for e in node.value.elts]
+            elif target in ('self.count', 'self.time'):     # the spin boxes of the Modes tab
+                gui[target] = [ast.literal_eval(k.value) for k in node.value.keywords if k.arg in ('minimum', 'maximum')]
+
+# Key bindings edited the way gui.py's assign_key and apply_mode do (they set only the fields the mode uses).
+binding_edits = [
+    (2, 47, {'mode': 0, 'action': b'\x02\x02\xff', 'action2': b'\x00\xff\xff'}),
+    (1, 47, {'mode': 0, 'action': b'\x00\x04\xff', 'action2': b'\x00\xff\xff'}),
+    (2, 48, {'mode': 1, 'action': b'\x00\x16\xff', 'action2': b'\x00\x29\xff', 'time': 200 | ref.JITTER}),
+    (3, 10, {'mode': 2, 'action': b'\x00\x43\xff', 'action2': b'\x00\x29\xff', 'time': 300}),
+    (3, 11, {'mode': 3, 'action': b'\x00\x44\xff', 'action2': b'\x00\xff\xff', 'count': 5, 'time': 50 | ref.JITTER}),
+    (4, 20, {'mode': 4, 'action': b'\x00\x23\xff', 'action2': b'\x00\xff\xff', 'time': 5}),
+    (4, 21, {'mode': 6, 'action': b'\x00\x24\xff', 'action2': b'\x00\x25\xff', 'count': 1000}),
+    (5, 0, {'mode': 0, 'action': b'\x07\x01\xff', 'action2': b'\x00\xff\xff'}),
+]
+bound = p.copy()
+for layer, key, fields in binding_edits:
+    for field, value in fields.items():
+        bound.set(layer, key, field, value)
+bound_host = ref.Host(bound)
+layer_file = p.export_layer(0)
+
+
+def parses_with_mode(mode):
+    data = dict(layer_file, keys=list(layer_file['keys']))
+    data['keys'][0] = data['keys'][0][:14] + f'{mode:02x}' + data['keys'][0][16:]
+    try:
+        ref.Profile.parse_layer(data)
+        return True
+    except ValueError:
+        return False
+
+
+fx.update({
+    'actions': ref.ACTIONS,
+    'function_groups': [[kind, list(codes)] for _, kind, codes in ref.FUNCTION_GROUPS],
+    'media_keys': gui['MEDIA_KEYS'],
+    'no_action': gui['NO_ACTION'].hex(),
+    'key_modes': {m: list(spec[1:6]) for m, spec in gui['KEY_MODES'].items()},
+    'count_range': gui['self.count'],
+    'time_range': gui['self.time'],
+    'jitter': ref.JITTER,
+    'factory_actions': [[p.get(l, k, 'action').hex() for k in range(ref.NKEYS)] for l in range(ref.LAYERS)],
+    'binding_edits': [[l, k, {f: (v.hex() if isinstance(v, bytes) else v) for f, v in fields.items()}]
+                      for l, k, fields in binding_edits],
+    'binding_crcs': bound.crcs(),
+    'binding_raw_sha': __import__('hashlib').sha256(bytes(bound.b)).hexdigest(),
+    'binding_pull_replies': [bound_host.feed(ref.pkt(bytes([0x18, l, k])))[0].hex() for l, k, _ in binding_edits],
+    'parse_layer_modes': [m for m in range(256) if parses_with_mode(m)],
+})
+with open('tests/fixtures.json', 'w', encoding='utf-8') as f:
     json.dump(fx, f, indent=1, ensure_ascii=False)
 print('ok', fx['size'], fx['crcs'], fx['names'], fx['fields_0_47'], fx['lighting'], fx['globals'])

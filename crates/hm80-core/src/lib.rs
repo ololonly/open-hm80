@@ -19,11 +19,13 @@
 //! [HM80Driver](https://github.com/bvlthvzvr/HM80Driver) (MIT); this crate is tested against vectors
 //! produced by that implementation.
 
+mod binding;
 mod constants;
 mod host;
 mod packet;
 mod profile;
 
+pub use binding::{Action, ActionGroup, BindingProblem, KeyBinding, KeyMode, CATALOG};
 pub use constants::{
     cmd, FirmwareVersion, BROKEN_FIRMWARE, FN_LAYER, GLOBALS_SIZE, KNOWN_FIRMWARE, LAYERS, LIGHTING_SIZE, MODEL, NKEYS,
     PACKET_BODY_SIZE, PACKET_SIZE, PROFILE_SIZE, RECORD_SIZE, SLOTS, USB_PRODUCT_ID, USB_VENDOR_ID,

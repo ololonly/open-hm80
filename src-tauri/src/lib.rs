@@ -23,7 +23,7 @@ pub use snapshot::{LiveKey, Phase, ProfileStatus, Snapshot};
 pub use sync::{decide, Attention, Decision};
 
 use monitor::{emit, lock};
-use snapshot::ProfileView;
+use snapshot::{ActionGroupView, ProfileView};
 
 /// Run `f` on the core, then publish what it changed.
 fn with_core<T>(app: &AppHandle, f: impl FnOnce(&mut sync::Core) -> T) -> T {
@@ -103,6 +103,26 @@ fn set_actuation(
     with_core(&app, |core| core.set_actuation(layer, &keys, Actuation { init, press, release }))
 }
 
+/// Every action a key can be given, grouped and named. Static data.
+#[tauri::command]
+fn get_actions() -> Vec<ActionGroupView> {
+    snapshot::catalog()
+}
+
+/// Make `keys` on `layer` plain keys sending `action` (`[type][code][extra]`).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn assign_action(app: AppHandle, layer: usize, keys: Vec<usize>, action: [u8; 3]) -> Result<(), String> {
+    with_core(&app, |core| core.assign(layer, &keys, action))
+}
+
+/// Put `keys` on `layer` back to their factory assignment.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn restore_keys(app: AppHandle, layer: usize, keys: Vec<usize>) -> Result<(), String> {
+    with_core(&app, |core| core.restore(layer, &keys))
+}
+
 /// Write one layer's lighting struct to the keyboard.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
@@ -153,6 +173,9 @@ pub fn run() {
             confirm_pairing,
             save_profile,
             set_actuation,
+            get_actions,
+            assign_action,
+            restore_keys,
             set_lighting,
             set_globals
         ])

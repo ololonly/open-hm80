@@ -35,6 +35,13 @@ body {
   margin: 0;
   background: var(--desk);
   color: var(--text);
+  /* An app window, not a page: nothing to select but the text in fields. */
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
 }
 
 main {
@@ -220,6 +227,22 @@ code {
   opacity: 0.85;
 }
 
+.key-mark {
+  fill: var(--select);
+  pointer-events: none;
+}
+
+.key.nothing .key-cap {
+  fill-opacity: 0.4;
+  stroke: var(--ink);
+  stroke-dasharray: 4 3;
+}
+
+.key.nothing .key-label {
+  font-style: italic;
+  font-weight: 400;
+}
+
 .key-ring {
   fill: none;
   stroke: transparent;
@@ -285,6 +308,24 @@ button.primary {
   border-color: var(--select);
   color: #fff;
   font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chips button {
+  min-width: 2.2rem;
+  padding: 3px 7px;
+  font-size: 0.85rem;
+}
+
+button[aria-pressed='true'] {
+  background: var(--select);
+  border-color: var(--select);
+  color: #fff;
 }
 
 button[role='tab'][aria-selected='true'] {

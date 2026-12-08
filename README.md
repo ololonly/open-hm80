@@ -18,9 +18,11 @@ Not affiliated with SikaKeyb, HEMU or the authors of hm-mag.
 | `src/` | The desktop app's window (React + TypeScript). It runs only inside the app and gets everything from the Rust core. |
 
 The app can: read model / firmware / live key travel, import and export `.hmc` profiles, edit per-key actuation
-and rapid trigger, per-layer lighting and a few global settings.
+and rapid trigger, per-layer lighting and a few global settings, and remap keys per layer (Keys tab: another key,
+a media, navigation, lighting, layer or screen-page function, or nothing; or back to the default). It refuses any
+edit that would take the last Fn key off one of layers 1-5, since the Fn layer could then no longer be reached.
 
-Not ported yet: key remapping, key modes (tap/hold, rapid fire…), SOCD pairs, screen images, calibration,
+Not ported yet: key modes (tap/hold, rapid fire…), SOCD pairs, screen images, calibration,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
 
