@@ -47,6 +47,13 @@ fn get_profile(app: AppHandle) -> Option<ProfileView> {
     lock(&app).shown_profile().map(ProfileView::of)
 }
 
+/// The calibration table the keyboard sent in this connection: one slot per key, `null` where none arrived.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn get_calibration(app: AppHandle) -> Vec<Option<snapshot::CalibrationView>> {
+    lock(&app).calibration_view()
+}
+
 /// Keep a `.hmc` file as the pending profile. Nothing is replaced or activated until `confirm_pairing`.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
@@ -233,6 +240,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             get_profile,
+            get_calibration,
             import_profile,
             discard_import,
             confirm_pairing,

@@ -96,10 +96,22 @@ pub struct Snapshot {
     pub profile_error: Option<String>,
     /// Bumps when the profile `get_profile` returns changes.
     pub profile_rev: u64,
+    /// Bumps when the table `get_calibration` returns changes; empty again after a disconnect.
+    pub calibration_rev: u64,
+    /// How many keys have reported their calibration in this connection.
+    pub calibration_keys: usize,
     /// Name of the imported file waiting for confirmation.
     pub pending_import: Option<String>,
     /// The firmware version the pairing was confirmed for.
     pub paired_firmware: Option<[u8; 3]>,
+}
+
+/// Calibration of one key as the keyboard reported it. `status`: 2 ok, 1 failed, 0 never calibrated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CalibrationView {
+    pub status: u8,
+    pub rest: u16,
+    pub bottom: u16,
 }
 
 /// One per-key record with every field, for the window. Distances are in 0.01 mm.

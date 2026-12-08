@@ -24,10 +24,11 @@ edit that would take the last Fn key off one of layers 1-5, since the Fn layer c
 The Keys tab also sets key modes per layer: Press/Release, Short/Long (tap/hold), N Rapid fire, Rapid fire and
 Light/Heavy. Layer and Fn keys stay plain keys, and a mode cannot send a layer function. Key modes are verified on
 hardware. The SOCD tab sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
-wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are not
-yet verified on hardware.
+wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
+verified on hardware. The Calibration tab shows the calibration table the keyboard sends on every connection (status,
+rest and bottom per key), read only; verified on hardware.
 
-Not ported yet: screen images, calibration,
+Not ported yet: screen images, running calibration,
 custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
 

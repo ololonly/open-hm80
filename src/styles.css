@@ -243,6 +243,33 @@ code {
   font-weight: 400;
 }
 
+.key.cal-ok .key-cap {
+  fill: #7fc99a;
+}
+
+.key.cal-failed .key-cap {
+  fill: #e2796b;
+}
+
+.key.cal-never .key-cap {
+  fill: #e8c870;
+}
+
+.key.cal-unknown .key-cap,
+.key.cal-none .key-cap {
+  fill: var(--cap-dark);
+  fill-opacity: 0.45;
+}
+
+.key.cal-ok .key-label,
+.key.cal-ok .key-value,
+.key.cal-failed .key-label,
+.key.cal-failed .key-value,
+.key.cal-never .key-label,
+.key.cal-never .key-value {
+  fill: var(--ink);
+}
+
 .key-ring {
   fill: none;
   stroke: transparent;
