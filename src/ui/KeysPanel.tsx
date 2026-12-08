@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { ActionGroup, KeyRecord, Modes, ProfileView, SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { isRemapped, modeProblem, sameAction } from './format';
+import { InspectorFooter } from './Inspector';
 import { KEY_LABELS } from './layout';
 
 interface Props {
@@ -223,7 +224,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
           </div>
         </div>
       ))}
-      <div className="row">
+      <InspectorFooter result={shown && { text: shown.text, tone: note ? (note.warn ? 'warn' : 'ok') : undefined }}>
         <button
           className="primary"
           disabled={!selected.length || locked || (press ? !chosen : !spec || problem !== null)}
@@ -238,8 +239,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
         >
           Restore default
         </button>
-      </div>
-      {shown && <p className={`note${shown.warn ? ' warn' : ''}`}>{shown.text}</p>}
+      </InspectorFooter>
     </section>
   );
 }

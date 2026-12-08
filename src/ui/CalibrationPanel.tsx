@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { calibrationKind, type CalibrationKind } from './format';
+import { InspectorFooter } from './Inspector';
 import { KEYS, KEY_LABELS } from './layout';
 
 interface Props {
@@ -58,15 +59,17 @@ export function CalibrationPanel({ state, selected }: Props) {
         back up and leave it alone for a second. Keys you do not press keep their old calibration. Stop and save keeps
         the new values; unplugging the keyboard before that throws them away.
       </p>
-      <div className="row">
+      <InspectorFooter result={problem ? { text: problem, tone: 'warn' } : null}>
         {calibrating ? (
-          <button onClick={() => report(session.stopCalibration())}>Stop and save</button>
+          <button className="primary" onClick={() => report(session.stopCalibration())}>
+            Stop and save
+          </button>
         ) : (
-          <button disabled={!state.liveSettings} onClick={() => report(session.startCalibration())}>
+          <button className="primary" disabled={!state.liveSettings} onClick={() => report(session.startCalibration())}>
             Start calibration
           </button>
         )}
-      </div>
+      </InspectorFooter>
       {!calibrating && !state.liveSettings && (
         <p className="note">Calibration can only run while the keyboard syncs and has reported its settings.</p>
       )}
@@ -87,7 +90,6 @@ export function CalibrationPanel({ state, selected }: Props) {
           slowly to the bottom again.
         </p>
       )}
-      {problem && <p className="note warn">{problem}</p>}
 
       {reported === 0 ? (
         <p>The keyboard has not sent its calibration table in this connection.</p>

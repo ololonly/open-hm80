@@ -1,14 +1,27 @@
 /*
- * The page is a desk: a cool slate surface with the keyboard on it in its stock cream-and-gray colorway.
- * Everything that is not the keyboard stays quiet so the board is the one bright object.
+ * The window is a dark desk with the keyboard on it in its stock cream-and-gray colorway. Everything that is not
+ * the keyboard stays quiet so the board is the one bright object. Dark only; the tokens follow the design mockups.
  */
 :root {
-  --desk: #252a32;
-  --surface: #2e343e;
-  --raised: #3a414d;
-  --line: #4b5362;
+  /* Surfaces, from the window down to the fields. */
+  --window: #1f232a;
+  --inspector: #252a32;
+  --footer: #2a3039;
+  --control: #2a3039;
+  --field: #1f232a;
+  --panel-live: #272c35;
+  --track: #343a45;
+  --chip: #2f3640;
+  /* Lines: dividers, then control borders. */
+  --divider: #2f353f;
+  --line: #3b424e;
+  --line-strong: #4b5362;
+  /* Text. */
   --text: #ece8dc;
+  --text-2: #c9ccd2;
   --muted: #a8adb7;
+  --faint: #8a909b;
+  /* The keyboard. */
   --case: #e6dcc0;
   --case-edge: #cdc2a2;
   --cap-alpha: #f3ead0;
@@ -16,14 +29,35 @@
   --cap-dark: #6e726f;
   --cap-accent: #e0442e;
   --ink: #34322d;
+  /* Meaning: blue selects, teal is live or applied, amber warns or refuses. */
   --select: #2f7cf6;
+  --select-bg: #22355a;
+  --select-text: #b9d1ff;
+  --run-dot: #4c8ef7;
   --live: #1d9c8d;
+  --ok-bg: #1f4a45;
+  --ok-text: #9fe6dc;
+  --ok-dot: #3fd0bd;
   --warn: #f2b84b;
+  --warn-text: #f2c879;
+  --warn-bg: #4a3f22;
+  --warn-panel: #3a3322;
+  --off-bg: #33383f;
+  /* Shape and rhythm. */
+  --radius-control: 6px;
+  --radius-card: 8px;
   --radius: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --inspector-width: 400px;
   color-scheme: dark;
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
 
@@ -33,7 +67,7 @@
 
 body {
   margin: 0;
-  background: var(--desk);
+  background: var(--window);
   color: var(--text);
   /* An app window, not a page: nothing to select but the text in fields. */
   user-select: none;
@@ -44,43 +78,21 @@ textarea {
   user-select: text;
 }
 
-main {
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 28px 28px 64px;
-}
-
-header {
-  display: flex;
-  align-items: baseline;
-  gap: 18px;
-  margin-bottom: 18px;
-}
-
-h1 {
-  margin: 0;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  font-size: 1.75rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
 h2 {
-  margin: 0 0 8px;
-  font-size: 1.1rem;
+  margin: 0 0 var(--space-2);
+  font-size: 1.05rem;
   font-weight: 600;
 }
 
 h3 {
-  margin: 18px 0 8px;
-  font-size: 0.95rem;
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.93rem;
   font-weight: 600;
   color: var(--muted);
 }
 
 p {
-  margin: 0 0 12px;
-  max-width: 62ch;
+  margin: 0 0 var(--space-3);
 }
 
 code {
@@ -88,64 +100,406 @@ code {
   font-size: 0.9em;
 }
 
-.phase {
-  margin: 0;
-  color: var(--muted);
-}
-
-.phase::before {
-  content: '';
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.phase-listening::before {
-  background: var(--warn);
-}
-
-.phase-active::before {
-  background: var(--live);
-}
-
-.banner {
-  margin-bottom: 18px;
-  padding: 14px 18px;
-  border-left: 4px solid var(--warn);
-  border-radius: 4px var(--radius) var(--radius) 4px;
-  background: #3d3626;
-}
-
-/* The keyboard and its layer strip */
-.stage {
-  margin-bottom: 24px;
-}
-
-.layers,
-.tabs,
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.layers {
-  margin-bottom: 12px;
-}
-
 .spacer {
   flex: 1;
 }
 
+.banner {
+  padding: var(--space-3) var(--space-4);
+  border-left: 4px solid var(--warn);
+  border-radius: 4px var(--radius) var(--radius) 4px;
+  background: var(--warn-panel);
+  color: #f6dfa8;
+}
+
+/* The window: header, then the keyboard column and the inspector. */
+main.window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.win-header {
+  flex: none;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 56px;
+  padding: 0 var(--space-6);
+}
+
+.status-row > button {
+  height: 36px;
+}
+
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 99px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pill-sync {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.pill-sync::before {
+  background: var(--ok-dot);
+}
+
+.pill-listen {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.pill-listen::before {
+  background: var(--warn);
+}
+
+.pill-off {
+  background: var(--off-bg);
+  color: var(--text-2);
+}
+
+.pill-off::before {
+  background: var(--faint);
+}
+
+.pill-run {
+  background: var(--select-bg);
+  color: var(--select-text);
+}
+
+.pill-run::before {
+  background: var(--run-dot);
+}
+
+.status-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.sections {
+  display: flex;
+  align-items: flex-end;
+  gap: 28px;
+  height: 64px;
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--divider);
+}
+
+.section-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.group-caption {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.section-group [role='tablist'] {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.sections button[role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: #b4b8c0;
+}
+
+.sections button[role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--select);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sections button[role='tab'][aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.workspace {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) var(--inspector-width);
+  min-height: 0;
+}
+
+/* The keyboard column scrolls on its own when the window is small. */
+.board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: var(--space-5) var(--space-6);
+  overflow-y: auto;
+}
+
+/* The layer bar: a segmented control and what a click does. */
+.layer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.segmented {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border-radius: var(--radius-card);
+  background: var(--control);
+}
+
+.segmented.dimmed {
+  opacity: 0.4;
+}
+
+.segmented button[role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.segmented button[role='tab'][aria-selected='true'] {
+  background: var(--case);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.layer-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.layer-note.warn {
+  color: var(--warn-text);
+}
+
+.on-keyboard {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+.selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.selection button {
+  height: 32px;
+  background: none;
+}
+
+.caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The live travel of the key that moved last. */
+.live-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--panel-live);
+  white-space: nowrap;
+}
+
+.live-track {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--track);
+}
+
+.live-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 4px;
+  background: var(--live);
+}
+
+.live-mark {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 16px;
+  background: var(--text);
+}
+
+/* The inspector: a header with its scope, a scrolling body, and a fixed footer with the result line. */
+.inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--divider);
+  background: var(--inspector);
+}
+
+.inspector-head {
+  flex: none;
+  padding: var(--space-4) var(--space-5) 14px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.inspector-head p {
+  margin: 0;
+}
+
+.inspector-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
+}
+
+.inspector-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  border-top: 1px solid var(--divider);
+  background: var(--footer);
+}
+
+/* Room for three lines, always: a long refusal never moves the buttons. */
+.result {
+  height: calc(3 * 1.45 * 13px);
+  margin: 0;
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: 13px;
+  user-select: text;
+}
+
+.result.ok {
+  color: var(--ok-text);
+}
+
+.result.warn {
+  color: var(--warn-text);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.actions:empty {
+  display: none;
+}
+
+.actions button {
+  height: 38px;
+}
+
+.actions button.primary {
+  flex: 1;
+}
+
+/* The Details popover, under the "i" button. */
+.details {
+  position: fixed;
+  inset: 100px var(--space-6) auto auto;
+  width: 360px;
+  max-height: calc(100vh - 120px);
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--inspector);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+.details h2 {
+  margin-top: var(--space-3);
+  font-size: 0.93rem;
+  color: var(--muted);
+}
+
+.details h2:first-child {
+  margin-top: 0;
+}
+
+/* The keyboard */
 .board {
   display: block;
+  flex: none;
   width: 100%;
   height: auto;
-  filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.35));
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
 }
 
 .board-case {
@@ -297,31 +651,43 @@ code {
   stroke: var(--select);
 }
 
-.caption {
-  margin: 10px 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-/* Panels */
+/* Panels inside the inspector */
 .panel {
-  padding: 18px 20px 20px;
-  border-radius: var(--radius);
-  background: var(--surface);
+  margin: 0;
 }
 
-.tabs {
-  margin-bottom: -8px;
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: var(--space-2) 0;
 }
 
 button,
 select {
   font: inherit;
   color: var(--text);
-  background: var(--raised);
+  background: var(--control);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   padding: 6px 13px;
+}
+
+select {
+  height: 36px;
+  background: var(--field);
+}
+
+input[type='number'] {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
 }
 
 button {
@@ -347,26 +713,19 @@ button.primary {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .chips button {
   min-width: 2.2rem;
   padding: 3px 7px;
-  font-size: 0.85rem;
+  font-size: 13px;
 }
 
 button[aria-pressed='true'] {
-  background: var(--select);
+  background: var(--select-bg);
   border-color: var(--select);
   color: #fff;
-}
-
-button[role='tab'][aria-selected='true'] {
-  background: var(--case);
-  border-color: var(--case);
-  color: var(--ink);
-  font-weight: 600;
 }
 
 button:focus-visible,
@@ -377,35 +736,21 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 
-.on-keyboard {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 7px;
-  border-radius: 50%;
-  background: var(--live);
-  vertical-align: middle;
-}
-
 .dim {
   color: var(--muted);
-  font-size: 0.9em;
+  font-size: 0.93em;
 }
 
 button .dim {
-  margin-left: 4px;
-}
-
-.row {
-  margin: 12px 0;
+  margin-left: var(--space-1);
 }
 
 .field {
   display: grid;
-  grid-template-columns: 9.5rem 1fr 5rem;
-  gap: 12px;
+  grid-template-columns: 7.5rem 1fr 4.2rem;
+  gap: var(--space-2);
   align-items: center;
-  margin: 10px 0;
+  margin: 6px 0;
 }
 
 .field output {
@@ -426,7 +771,7 @@ input[type='color'] {
   height: 2rem;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: none;
 }
 
@@ -445,19 +790,19 @@ input[type='color'] {
 }
 
 .consent {
-  padding: 10px 12px;
-  border-radius: 7px;
-  background: #3d3626;
+  padding: 10px var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--warn-panel);
 }
 
 .note {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 13px;
 }
 
 .note.warn {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .fact {
@@ -480,22 +825,27 @@ input[type='color'] {
 }
 
 .tag {
-  margin-left: 8px;
-  padding: 1px 8px;
+  margin-left: var(--space-2);
+  padding: 2px 10px;
   border-radius: 99px;
-  background: var(--raised);
-  color: var(--muted);
-  font-size: 0.82rem;
+  background: var(--off-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live-bar > .tag {
+  margin-left: 0;
 }
 
 .tag.ok,
 .tag.live {
-  background: #1f4a45;
-  color: #9fe6dc;
+  background: var(--ok-bg);
+  color: var(--ok-text);
 }
 
 .tag.warn {
-  background: #4a3f22;
+  background: var(--warn-bg);
   color: var(--warn);
 }
 
@@ -504,110 +854,7 @@ summary {
   color: var(--muted);
 }
 
-/* The desktop window is a fixed-size tool, not a page: the keyboard takes the full width of the main column, the
-   sidebar holds the sync status and the settings, and each column scrolls on its own when the window is small. */
-main.desktop {
-  display: flex;
-  flex-direction: column;
-  max-width: none;
-  height: 100vh;
-  padding: 12px 20px 16px;
-  overflow: hidden;
-}
-
-.desktop header {
-  margin-bottom: 8px;
-}
-
-.desktop h1 {
-  font-size: 1.4rem;
-}
-
-.desktop .banner {
-  margin-bottom: 10px;
-  padding: 10px 14px;
-}
-
-.desktop .desk {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 20px;
-  min-height: 0;
-}
-
-.desktop .main-col,
-.desktop .side {
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.desktop .side {
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-
-.desktop .stage {
-  margin-bottom: 14px;
-}
-
-/* The column clips its overflow, so give the keyboard's shadow room inside it instead of a hard edge. */
-.desktop .main-col {
-  margin: 0 -14px;
-  padding: 0 14px;
-}
-
-.desktop .board {
-  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
-}
-
-.desktop .travel {
-  display: grid;
-}
-
-.desktop .travel > * {
-  grid-area: 1 / 1;
-}
-
-.desktop .travel > .note {
-  align-self: start;
-}
-
-.desktop .layers {
-  margin-bottom: 10px;
-}
-
-.desktop .caption {
-  margin-top: 6px;
-}
-
-.desktop .below {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  align-items: start;
-}
-
-.desktop .panel {
-  padding: 14px 16px 16px;
-}
-
-.desktop .tabs {
-  margin-bottom: 0;
-}
-
-.desktop .field {
-  grid-template-columns: 7.5rem 1fr 4.2rem;
-  gap: 8px;
-  margin: 6px 0;
-}
-
-.desktop .row {
-  margin: 8px 0;
-}
-
-.desktop details.how {
+details.how {
   margin: 0 0 6px;
 }
 
@@ -619,7 +866,7 @@ main.desktop {
   width: 100%;
   aspect-ratio: 240 / 135;
   margin-top: 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: #000;
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { SOCD_LAYERS } from './constants';
+import { InspectorFooter } from './Inspector';
 import { KEY_LABELS } from './layout';
 
 interface Props {
@@ -93,7 +94,7 @@ export function SocdPanel({ state, layer, selected }: Props) {
           )}
         </div>
       ))}
-      {note && <p className={`note${note.warn ? ' warn' : ''}`}>{note.text}</p>}
+      <InspectorFooter result={note && { text: note.text, tone: note.warn ? 'warn' : 'ok' }} />
     </section>
   );
 }

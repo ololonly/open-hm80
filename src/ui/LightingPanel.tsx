@@ -5,6 +5,7 @@ import { ColorField } from './ColorField';
 import { CommitSlider } from './CommitSlider';
 import { BACKLIGHT_EFFECTS, LIGHTBAR_EFFECTS } from './constants';
 import { byteToHue, hexToHueSat, hsvToHex, hueToByte } from './format';
+import { InspectorFooter } from './Inspector';
 
 /**
  * Lighting struct of a layer: [0] effect in bits 0-3, light bar effect in bits 4-6, custom overlay in bit 7;
@@ -121,7 +122,7 @@ export function LightingPanel({ state, layer }: { state: SessionState; layer: nu
         <input type="checkbox" checked={globals[3] !== 0} onChange={(e) => report(session.setIndicator(e.target.checked))} />
         Indicator light on
       </label>
-      {problem && <p className="note warn">{problem}</p>}
+      <InspectorFooter result={problem ? { text: problem, tone: 'warn' } : null} />
     </section>
   );
 }
