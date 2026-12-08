@@ -88,7 +88,7 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
               <button
                 key={label}
                 aria-pressed={chosen !== null && sameAction(chosen, action)}
-                onClick={() => (setChosen(action), setPicking(false), setNote(null))}
+                onClick={() => (setChosen(chosen && sameAction(chosen, action) ? null : action), setPicking(false), setNote(null))}
               >
                 {label}
               </button>
@@ -105,7 +105,10 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
           {chosen ? `Assign ${labelOf(chosen)}` : 'Assign'}
           {selected.length ? ` to ${count}` : ''}
         </button>
-        <button disabled={!selected.length} onClick={() => void run(session.restoreKeys(layer, selected), 'Restored')}>
+        <button
+          disabled={!selected.length}
+          onClick={() => (setChosen(null), void run(session.restoreKeys(layer, selected), 'Restored'))}
+        >
           Restore default
         </button>
       </div>

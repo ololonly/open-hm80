@@ -35,6 +35,13 @@ body {
   margin: 0;
   background: var(--desk);
   color: var(--text);
+  /* An app window, not a page: nothing to select but the text in fields. */
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
 }
 
 main {
