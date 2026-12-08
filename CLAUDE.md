@@ -74,7 +74,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   at a time (`GlobalEdit` in `hm80-core`, `Core::set_global`): each command queues an edit that the next turn applies
   to the block the keyboard reported last, so its own layer and screen page changes survive; refused until settings
   are live. SOCD pairs (`set_socd_pair` / `clear_socd_pair`, SOCD tab) and switching the keyboard's layer from a
-  layer tab (`set_active_layer`) use it; not yet verified on hardware.
+  layer tab (`set_active_layer`) use it; hardware-verified.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
