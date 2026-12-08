@@ -2,8 +2,8 @@
 //! (`scripts/gen_fixtures.py`, shared with the TypeScript suite), plus the safety rules of the host.
 
 use hm80_core::{
-    cmd, pkt, Action, ActionGroup, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, Field,
-    FirmwareVersion, HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError,
+    cmd, pkt, Action, ActionGroup, ActivationBlocker, Actuation, ActuationProblem, BindingProblem, CalibrationCommand,
+    Field, FirmwareVersion, HaltReason, Host, KeyBinding, KeyMode, Mode, Packet, PacketReader, Profile, ProfileError,
     Realtime, CATALOG, COUNT_RANGE, LAYERS, MIN_STABLE_HEARTBEATS, MODES, NKEYS, PROFILE_SIZE, TIME_RANGE,
 };
 use serde_json::Value;
@@ -797,4 +797,71 @@ fn calibration_entries_for_unknown_keys_are_ignored() {
         [200, 1, 1, 0, 2, 0],
     ]));
     assert_eq!(host.calibration().keys().copied().collect::<Vec<_>>(), vec![3]);
+}
+
+#[test]
+fn calibration_packets_are_start_and_stop_only_and_only_while_active() {
+    // Reference `gui.py:638`: `self.send([pkt(b'\x19\x01' if on else b'\x19\x00')])   # 19 00 also saves; 19 02
+    // (factory) is never sent`. A body shorter than 31 bytes is zero-padded, then the checksum.
+    let expected = |arg: u8| {
+        let mut p = [0; 32];
+        p[..2].copy_from_slice(&[0x19, arg]);
+        p[31] = 0x19 + arg;
+        p
+    };
+    let host = active_host(factory(), [2, 5, 9]);
+    // The enum is the only way to ask for one, and it has exactly these two values: `19 02` cannot be built.
+    let all = [CalibrationCommand::Start, CalibrationCommand::Stop].map(|command| match command {
+        CalibrationCommand::Start | CalibrationCommand::Stop => host.calibration_packet(command),
+    });
+    assert_eq!(all, [Some(expected(1)), Some(expected(0))]);
+
+    let listening = Host::new();
+    for command in [CalibrationCommand::Start, CalibrationCommand::Stop] {
+        assert_eq!(listening.calibration_packet(command), None, "listen mode");
+    }
+    for stop in [pkt(&[cmd::FIRMWARE_REQUEST]), heartbeat([2, 5, 8])] {
+        let mut host = active_host(factory(), [2, 5, 9]);
+        host.handle(&stop);
+        assert!(host.halt().is_some());
+        assert_eq!(host.calibration_packet(CalibrationCommand::Stop), None, "after a halt");
+    }
+    let mut host = active_host(factory(), [2, 5, 9]);
+    host.deactivate();
+    assert_eq!(host.calibration_packet(CalibrationCommand::Start), None, "after deactivating");
+}
+
+#[test]
+fn the_hello_is_the_same_before_during_and_after_calibration() {
+    let p = factory();
+    let mut host = active_host(p.clone(), [2, 5, 9]);
+    // The whole hello: 01, the keyboard's version, six CRC-32s, then 0 in byte 28 (no calibration page flag).
+    let mut body = vec![cmd::HEARTBEAT, 2, 5, 9];
+    body.extend(p.crcs().iter().flat_map(|crc| crc.to_le_bytes()));
+    body.push(0);
+    assert_eq!(body.len(), 29);
+    let hello = pkt(&body);
+
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "before");
+    let _ = host.calibration_packet(CalibrationCommand::Start).expect("active");
+    let mut single = vec![cmd::CALIBRATION, 7, 2, 100, 0, 200, 0, 0xfe];
+    single.resize(31, 0);
+    host.handle(&pkt(&single));
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "during");
+    let _ = host.calibration_packet(CalibrationCommand::Stop).expect("active");
+    assert_eq!(host.handle(&heartbeat([2, 5, 9])), Some(hello), "after");
+}
+
+#[test]
+fn keys_measured_one_at_a_time_are_reported_once() {
+    let mut host = Host::new();
+    host.handle(&calibration_packet(&[[1, 2, 1, 0, 2, 0], [2, 2, 1, 0, 2, 0]]));
+    assert!(host.take_just_calibrated().is_empty(), "the whole table is not a measurement");
+    for key in [7, 9, 7] {
+        let mut single = vec![cmd::CALIBRATION, key, 1, 100, 0, 200, 0, 0xfe];
+        single.resize(31, 0);
+        host.handle(&pkt(&single));
+    }
+    assert_eq!(host.take_just_calibrated().into_iter().collect::<Vec<_>>(), vec![7, 9]);
+    assert!(host.take_just_calibrated().is_empty(), "taken");
 }
