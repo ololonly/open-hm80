@@ -117,6 +117,10 @@ interface CoreSnapshot {
   pulled: number;
   lighting: (number[] | null)[];
   globals: number[] | null;
+  /** The layer the keyboard is on, as it last reported or the app last switched it. */
+  activeLayer: number | null;
+  /** SOCD pairs of layers 0-2 as the keyboard has them: two key indices per set slot, two slots per layer. */
+  socd: ([number, number] | null)[][] | null;
   liveSettings: boolean;
   profileStatus: 'ok' | 'missing' | 'corrupt';
   profileError: string | null;
@@ -160,6 +164,8 @@ const OFFLINE: CoreSnapshot = {
   pulled: 0,
   lighting: Array.from({ length: LAYERS }, () => null),
   globals: null,
+  activeLayer: null,
+  socd: null,
   liveSettings: false,
   profileStatus: 'missing',
   profileError: null,
@@ -275,9 +281,39 @@ export class Session {
     await call('set_lighting', { layer, lighting: Array.from(struct) });
   }
 
-  /** Write the global settings block to the keyboard and keep the profile in step. */
-  async setGlobals(block: Uint8Array): Promise<void> {
-    await call('set_globals', { globals: Array.from(block) });
+  /** Turn all lights on or off. Only this setting changes on the keyboard. @throws Error if refused. */
+  async setLightsOn(on: boolean): Promise<void> {
+    await call('set_lights_on', { on });
+  }
+
+  /** Turn the lights off after `minutes` idle minutes, 0 for never. @throws Error if refused. */
+  async setAutoOff(minutes: number): Promise<void> {
+    await call('set_auto_off', { minutes });
+  }
+
+  /** Turn the indicator light on or off. @throws Error if refused. */
+  async setIndicator(on: boolean): Promise<void> {
+    await call('set_indicator', { on });
+  }
+
+  /** Switch the keyboard to a layer among 0-4. @throws Error if refused (not syncing, the Fn layer). */
+  async setActiveLayer(layer: number): Promise<void> {
+    await call('set_active_layer', { layer });
+  }
+
+  /** Make two keys SOCD pair `pair` (0-1) of a layer (0-2). @throws Error if refused (e.g. a key in the other pair). */
+  async setSocdPair(layer: number, pair: number, a: number, b: number): Promise<void> {
+    await call('set_socd_pair', { layer, pair, a, b });
+  }
+
+  /** Clear SOCD pair `pair` of a layer. @throws Error if refused. */
+  async clearSocdPair(layer: number, pair: number): Promise<void> {
+    await call('clear_socd_pair', { layer, pair });
+  }
+
+  /** Lock or unlock the Win key on a layer. @throws Error if refused. */
+  async setWinLock(layer: number, locked: boolean): Promise<void> {
+    await call('set_win_lock', { layer, locked });
   }
 
   private publish(core: CoreSnapshot): void {

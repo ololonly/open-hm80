@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSession } from '../session/useSession';
+import { session, useSession } from '../session/useSession';
 import { ActuationPanel } from './ActuationPanel';
 import { LAYERS } from './constants';
 import { Diagnostics } from './Diagnostics';
@@ -10,6 +10,7 @@ import { KEYS, WASD_KEYS } from './layout';
 import { LightingPanel } from './LightingPanel';
 import { PairingPanel } from './PairingPanel';
 import { ProfilePanel } from './ProfilePanel';
+import { SocdPanel } from './SocdPanel';
 
 const PHASE_TEXT = {
   disconnected: 'Not connected',
@@ -23,13 +24,23 @@ export function App() {
   const state = useSession();
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys'>('actuation');
+  const [tab, setTab] = useState<'actuation' | 'lighting' | 'keys' | 'socd'>('actuation');
 
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
-  const keyboardLayer = state.globals && state.globals[0]! < LAYERS ? state.globals[0]! : null;
+  const keyboardLayer = state.activeLayer;
   useEffect(() => {
     if (keyboardLayer !== null) setLayer(keyboardLayer);
   }, [keyboardLayer]);
+
+  // A tab shows its layer and, while settings are live, also switches the keyboard to it. The Fn layer cannot be
+  // the keyboard's layer, so its tab only shows. When the keyboard reports the switch, the effect above is a no-op.
+  const chooseLayer = (i: number) => {
+    setLayer(i);
+    if (state.liveSettings && i < LAYERS - 1 && i !== keyboardLayer) {
+      // A refusal leaves the keyboard where it is; the dot keeps marking its layer.
+      session.setActiveLayer(i).catch(() => {});
+    }
+  };
 
   const onSelect = useCallback((key: number, additive: boolean) => {
     setSelected((current) => {
@@ -56,7 +67,13 @@ export function App() {
     <div className="stage">
       <div className="layers" role="tablist" aria-label="Layer shown">
         {Array.from({ length: LAYERS }, (_, i) => (
-          <button key={i} role="tab" aria-selected={i === layer} onClick={() => setLayer(i)}>
+          <button
+            key={i}
+            role="tab"
+            aria-selected={i === layer}
+            title={state.liveSettings && i < LAYERS - 1 ? 'Show this layer and switch the keyboard to it' : 'Show this layer'}
+            onClick={() => chooseLayer(i)}
+          >
             {state.profile?.names[i] ?? `Layer ${i + 1}`}
             {keyboardLayer === i && <span className="on-keyboard" title="The keyboard is on this layer" />}
           </button>
@@ -73,6 +90,7 @@ export function App() {
         layer={layer}
         selected={selected}
         realtime={state.realtime}
+        socd={state.socd?.[layer] ?? null}
         screenLines={screenLines}
         onSelect={onSelect}
       />
@@ -98,6 +116,9 @@ export function App() {
             <button role="tab" aria-selected={tab === 'keys'} onClick={() => setTab('keys')}>
               Keys
             </button>
+            <button role="tab" aria-selected={tab === 'socd'} onClick={() => setTab('socd')}>
+              SOCD
+            </button>
           </div>
           {tab === 'actuation' ? (
             <ActuationPanel
@@ -108,8 +129,10 @@ export function App() {
             />
           ) : tab === 'lighting' ? (
             <LightingPanel state={state} layer={layer} />
-          ) : (
+          ) : tab === 'keys' ? (
             <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} />
+          ) : (
+            <SocdPanel state={state} layer={layer} selected={selectedList} />
           )}
         </>
       ) : (

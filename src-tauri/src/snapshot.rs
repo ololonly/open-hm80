@@ -1,6 +1,6 @@
 use hm80_core::{
-    Field, FirmwareVersion, HaltReason, Host, KeyBinding, Mode, Profile, CATALOG, COUNT_RANGE, GLOBALS_SIZE, LAYERS,
-    LIGHTING_SIZE, MODES, NKEYS, TIME_RANGE,
+    socd_pairs, Field, FirmwareVersion, HaltReason, Host, KeyBinding, Mode, Profile, CATALOG, COUNT_RANGE,
+    GLOBALS_SIZE, LAYERS, LIGHTING_SIZE, MODES, NKEYS, SOCD_LAYERS, SOCD_PAIRS, TIME_RANGE,
 };
 use serde::Serialize;
 
@@ -84,6 +84,10 @@ pub struct Snapshot {
     pub lighting: [Option<[u8; LIGHTING_SIZE]>; LAYERS],
     /// The global settings block as the host has it.
     pub globals: Option<[u8; GLOBALS_SIZE]>,
+    /// The layer the keyboard is on (global block byte 0), if it is a layer.
+    pub active_layer: Option<u8>,
+    /// The SOCD pairs of layers 0-2 in the global block as the host has it: two key indices per set slot.
+    pub socd: Option<[[Option<[u8; 2]>; SOCD_PAIRS]; SOCD_LAYERS]>,
     /// Whether lighting and global settings can be changed now: syncing, and the keyboard has reported them.
     pub live_settings: bool,
     /// Whether the stored profile file could be used.
@@ -269,6 +273,8 @@ impl Snapshot {
             pulled: host.pulled(),
             lighting: *host.lighting(),
             globals: host.globals().copied(),
+            active_layer: host.globals().map(|g| g[0]).filter(|&layer| usize::from(layer) < LAYERS),
+            socd: host.globals().map(socd_pairs),
             live_settings: active && host.ready(),
             ..Self::default()
         }

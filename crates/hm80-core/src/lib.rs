@@ -21,6 +21,7 @@
 
 mod binding;
 mod constants;
+mod globals;
 mod host;
 mod packet;
 mod profile;
@@ -32,6 +33,7 @@ pub use constants::{
     cmd, FirmwareVersion, BROKEN_FIRMWARE, FN_LAYER, GLOBALS_SIZE, KNOWN_FIRMWARE, LAYERS, LIGHTING_SIZE, MODEL, NKEYS,
     PACKET_BODY_SIZE, PACKET_SIZE, PROFILE_SIZE, RECORD_SIZE, SLOTS, USB_PRODUCT_ID, USB_VENDOR_ID,
 };
+pub use globals::{socd_pairs, GlobalEdit, GlobalsProblem, AUTO_OFF_MAX, SOCD_LAYERS, SOCD_PAIRS};
 pub use host::{
     ActivationBlocker, CalibrationEntry, HaltReason, Host, Identity, Mode, Realtime, MIN_STABLE_HEARTBEATS,
 };

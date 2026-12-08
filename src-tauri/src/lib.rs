@@ -15,7 +15,7 @@ mod update;
 use std::sync::Mutex;
 use std::thread;
 
-use hm80_core::{Actuation, KeyMode, GLOBALS_SIZE, LIGHTING_SIZE};
+use hm80_core::{Actuation, GlobalEdit, KeyMode, LIGHTING_SIZE};
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
 
@@ -153,11 +153,53 @@ fn set_lighting(app: AppHandle, layer: usize, lighting: [u8; LIGHTING_SIZE]) -> 
     with_core(&app, |core| core.set_lighting(layer, lighting))
 }
 
-/// Write the global settings block to the keyboard.
+/// Turn all lights on or off.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-fn set_globals(app: AppHandle, globals: [u8; GLOBALS_SIZE]) -> Result<(), String> {
-    with_core(&app, |core| core.set_globals(globals))
+fn set_lights_on(app: AppHandle, on: bool) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::LightsOn(on)))
+}
+
+/// Turn the lights off after `minutes` idle minutes, 0 for never.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_auto_off(app: AppHandle, minutes: u8) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::AutoOff(minutes)))
+}
+
+/// Turn the indicator light on or off.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_indicator(app: AppHandle, on: bool) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::Indicator(on)))
+}
+
+/// Lock or unlock the Win key on `layer`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_win_lock(app: AppHandle, layer: usize, locked: bool) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::WinLock { layer, locked }))
+}
+
+/// Switch the keyboard to `layer` (0-4; the Fn layer is only reached by holding Fn).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_active_layer(app: AppHandle, layer: usize) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::ActiveLayer(layer)))
+}
+
+/// Make keys `a` and `b` SOCD pair `pair` (0-1) of `layer` (0-2): while both are held, the last pressed wins.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_socd_pair(app: AppHandle, layer: usize, pair: usize, a: usize, b: usize) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::SocdPair { layer, pair, keys: Some([a, b]) }))
+}
+
+/// Clear SOCD pair `pair` of `layer`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn clear_socd_pair(app: AppHandle, layer: usize, pair: usize) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::SocdPair { layer, pair, keys: None }))
 }
 
 /// Start the app: load the profile, put the icon in the tray, start the core and update threads, then open the
@@ -202,7 +244,13 @@ pub fn run() {
             set_key_mode,
             restore_keys,
             set_lighting,
-            set_globals
+            set_lights_on,
+            set_auto_off,
+            set_indicator,
+            set_win_lock,
+            set_active_layer,
+            set_socd_pair,
+            clear_socd_pair
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Tauri application");
