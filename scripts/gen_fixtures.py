@@ -158,6 +158,27 @@ for request in (b'', b'' + struct.pack('<IB', 0, 30), b'' + struct.pack('<
     screen_exchange.append([packet.hex(), [x.hex() for x in screen_host.feed(packet)]])
 screen_cancel_host = ref.Host(p)
 screen_cancel_host.start_screen_upload(screen_data, 256)
+
+# Animated GIFs: frames back to back, one delay for all, no alpha, named user.gif (gui.py:99-140). The announced
+# size is gui.py:137-138 copied by hand (gui.py imports Qt): 3 bytes a pixel for a GIF, so more than the file holds.
+def gif_announce(w, h, frames):
+    return ref.pad256(41 + w * h * frames * 3)
+
+
+gif_cases = [
+    (2, 2, 3, 100, bytes(range(48))),
+    (10, 10, 3, 40, bytes((i * 7) & 0xff for i in range(10 * 10 * 4 * 3))),
+]
+gif_files = [ref.screen_file('user.gif', w, h, n, delay, False, rgb565(rgba, False))
+             for w, h, n, delay, rgba in gif_cases]
+# The 10x10 GIF's upload: the start announces 1024 bytes, the header gives the file's real 768.
+gif_host = ref.Host(p)
+gif_start = gif_host.start_screen_upload(gif_files[1], gif_announce(10, 10, 3))
+gif_exchange = []
+for request in (b'', b'' + struct.pack('<IB', 0, 24), b'' + struct.pack('<IB', 744, 24),
+                b''):
+    packet = ref.pkt(request)
+    gif_exchange.append([packet.hex(), [x.hex() for x in gif_host.feed(packet)]])
 fx.update({
     'screen_files': [[name, w, h, alpha, rgba.hex(), data.hex()]
                      for (name, w, h, alpha, rgba), data in zip(screen_cases, screen_files)],
@@ -165,6 +186,11 @@ fx.update({
     'screen_start': screen_start.hex(),
     'screen_exchange': screen_exchange,
     'screen_cancel': screen_cancel_host.cancel_screen_upload().hex(),
+    'screen_max_frames': ref.SCREEN_MAX_FRAMES,
+    'screen_gifs': [[w, h, n, delay, rgba.hex(), data.hex(), gif_announce(w, h, n)]
+                    for (w, h, n, delay, rgba), data in zip(gif_cases, gif_files)],
+    'screen_gif_start': gif_start.hex(),
+    'screen_gif_exchange': gif_exchange,
 })
 with open('tests/fixtures.json', 'w', encoding='utf-8') as f:
     json.dump(fx, f, indent=1, ensure_ascii=False)

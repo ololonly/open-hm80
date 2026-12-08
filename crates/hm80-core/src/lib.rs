@@ -43,5 +43,5 @@ pub use packet::{checksum, pkt, Packet, PacketReader};
 pub use profile::{Actuation, ActuationProblem, Field, Profile, ProfileError};
 pub use screen::{
     screen_file, ScreenCommand, ScreenFile, ScreenProblem, ScreenProgress, ScreenUploadState, SCREEN_CHUNK_MAX,
-    SCREEN_HEIGHT, SCREEN_WIDTH,
+    SCREEN_HEIGHT, SCREEN_MAX_FRAMES, SCREEN_WIDTH,
 };
