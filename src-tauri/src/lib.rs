@@ -181,6 +181,13 @@ fn set_win_lock(app: AppHandle, layer: usize, locked: bool) -> Result<(), String
     with_core(&app, |core| core.set_global(GlobalEdit::WinLock { layer, locked }))
 }
 
+/// Switch the keyboard to `layer` (0-4; the Fn layer is only reached by holding Fn).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_active_layer(app: AppHandle, layer: usize) -> Result<(), String> {
+    with_core(&app, |core| core.set_global(GlobalEdit::ActiveLayer(layer)))
+}
+
 /// Make keys `a` and `b` SOCD pair `pair` (0-1) of `layer` (0-2): while both are held, the last pressed wins.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
@@ -241,6 +248,7 @@ pub fn run() {
             set_auto_off,
             set_indicator,
             set_win_lock,
+            set_active_layer,
             set_socd_pair,
             clear_socd_pair
         ])

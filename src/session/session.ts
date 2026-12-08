@@ -117,6 +117,8 @@ interface CoreSnapshot {
   pulled: number;
   lighting: (number[] | null)[];
   globals: number[] | null;
+  /** The layer the keyboard is on, as it last reported or the app last switched it. */
+  activeLayer: number | null;
   /** SOCD pairs of layers 0-2 as the keyboard has them: two key indices per set slot, two slots per layer. */
   socd: ([number, number] | null)[][] | null;
   liveSettings: boolean;
@@ -162,6 +164,7 @@ const OFFLINE: CoreSnapshot = {
   pulled: 0,
   lighting: Array.from({ length: LAYERS }, () => null),
   globals: null,
+  activeLayer: null,
   socd: null,
   liveSettings: false,
   profileStatus: 'missing',
@@ -291,6 +294,11 @@ export class Session {
   /** Turn the indicator light on or off. @throws Error if refused. */
   async setIndicator(on: boolean): Promise<void> {
     await call('set_indicator', { on });
+  }
+
+  /** Switch the keyboard to a layer among 0-4. @throws Error if refused (not syncing, the Fn layer). */
+  async setActiveLayer(layer: number): Promise<void> {
+    await call('set_active_layer', { layer });
   }
 
   /** Make two keys SOCD pair `pair` (0-1) of a layer (0-2). @throws Error if refused (e.g. a key in the other pair). */

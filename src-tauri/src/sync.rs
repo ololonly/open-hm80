@@ -1107,6 +1107,18 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_is_switched_to_layers_0_to_4_only() {
+        let (mut core, mut host, _) = active_core("switch-layer");
+        keyboard_switches(&mut host, 1, 3);
+        core.set_global(GlobalEdit::ActiveLayer(4)).expect("live");
+        core.turn(&mut host);
+        assert_eq!(host.globals().map(|g| (g[0], g[8])), Some((4, 3)), "the page stays");
+        assert!(core.set_global(GlobalEdit::ActiveLayer(5)).unwrap_err().contains("Layer 6"), "not the Fn layer");
+        assert!(core.set_global(GlobalEdit::ActiveLayer(9)).is_err());
+        assert_eq!(core.turn(&mut host), Outgoing::default(), "refused edits are not sent");
+    }
+
+    #[test]
     fn socd_pairs_are_set_checked_and_cleared() {
         let (mut core, mut host, _) = active_core("socd");
         let pair = |keys| GlobalEdit::SocdPair { layer: 1, pair: 0, keys };
