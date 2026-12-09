@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0](https://github.com/ololonly/open-hm80/compare/v0.8.0...v0.9.0) (2026-12-09)
+
+
+### Features
+
+* hide the sections until the pairing is confirmed ([7f5215a](https://github.com/ololonly/open-hm80/commit/7f5215ae80a56d1494e4cbd8c9b6b243bc5f7554))
+* keep the automatic update check setting in settings.json ([57cfe9c](https://github.com/ololonly/open-hm80/commit/57cfe9ca8766dc52bb65ca0dc4606c998e8a0612))
+* redo the Calibration and Screen inspectors ([06bd21d](https://github.com/ololonly/open-hm80/commit/06bd21d2540a3ce5548e6834139f85a5fa392f81))
+* show the first connection as three steps ([9c09989](https://github.com/ololonly/open-hm80/commit/9c0998921d6c48f485f06e11b8351307b7200617))
+* show update checks and the install prompt in the window ([8e126f2](https://github.com/ololonly/open-hm80/commit/8e126f2cd1cfef0cf573c61fa882fa265acfcea7))
+
 ## [0.8.0](https://github.com/ololonly/open-hm80/compare/v0.7.0...v0.8.0) (2026-12-09)
 
 
