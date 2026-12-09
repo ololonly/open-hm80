@@ -3,14 +3,15 @@ import type { ProfileView } from '../session/session';
 import { session } from '../session/useSession';
 import { ACTUATION_PRESETS } from './constants';
 import { actuationProblem, mm, type ActuationValues } from './format';
-import { InspectorFooter, type Result } from './Inspector';
+import { InspectorFooter, Unavailable, type Result } from './Inspector';
 import { KEY_LABELS } from './layout';
+import type { EditBlock } from './status';
 
 interface Props {
   profile: ProfileView;
   layer: number;
   selected: readonly number[];
-  syncing: boolean;
+  block: EditBlock | null;
 }
 
 const FIELDS = [
@@ -25,7 +26,7 @@ const read = (profile: ProfileView, layer: number, key: number): ActuationValues
 };
 
 /** Actuation point and rapid trigger distances for the selected keys on the layer shown. */
-export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
+export function ActuationPanel({ profile, layer, selected, block }: Props) {
   const id = useId();
   const first = selected[0];
   const [values, setValues] = useState<ActuationValues>({ init: 0, press: 200, release: 200 });
@@ -58,7 +59,7 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
     setApplied({
       text:
         `Applied to ${selected.length} key${selected.length === 1 ? '' : 's'} on ${profile.names[layer]}. ` +
-        (syncing ? 'The keyboard picks it up within a second.' : 'It is sent when you start syncing.') +
+        'The keyboard picks it up within a second.' +
         sensitive,
       tone: 'ok',
     });
@@ -66,54 +67,61 @@ export function ActuationPanel({ profile, layer, selected, syncing }: Props) {
 
   return (
     <section className="panel">
-      <h2>Actuation</h2>
-      <details className="how">
-        <summary>How it works</summary>
-        <p>
-          A key triggers once it is pressed past the initial actuation plus the actuation distance. After that it works
-          as a rapid trigger: it triggers again each time it goes down by the actuation distance and releases when it
-          comes up by the reset distance.
-        </p>
-      </details>
-      {FIELDS.map(({ field, label, min, hint }) => (
-        <div className="field" key={field}>
-          <label htmlFor={`${id}-${field}`}>{label}</label>
-          <input
-            id={`${id}-${field}`}
-            type="range"
-            min={min}
-            max={maxTravel}
-            value={values[field]}
-            title={hint}
-            onChange={(e) => {
-              setValues({ ...values, [field]: Number(e.target.value) });
-              setApplied(null);
-            }}
-          />
-          <output htmlFor={`${id}-${field}`}>{mm(values[field])} mm</output>
-        </div>
-      ))}
-      <div className="row">
-        {ACTUATION_PRESETS.map(({ name, ...preset }) => (
-          <button key={name} onClick={() => (setValues(preset), setApplied(null))}>
-            {name} <span className="dim">{mm(preset.init)} / {mm(preset.press)} / {mm(preset.release)}</span>
-          </button>
+      <Unavailable block={block}>
+        <details className="how">
+          <summary>How it works</summary>
+          <p>
+            A key triggers once it is pressed past the initial actuation plus the actuation distance. After that it works
+            as a rapid trigger: it triggers again each time it goes down by the actuation distance and releases when it
+            comes up by the reset distance.
+          </p>
+        </details>
+        {FIELDS.map(({ field, label, min, hint }) => (
+          <div className="field" key={field}>
+            <label htmlFor={`${id}-${field}`}>{label}</label>
+            <input
+              id={`${id}-${field}`}
+              type="range"
+              min={min}
+              max={maxTravel}
+              value={values[field]}
+              title={hint}
+              onChange={(e) => {
+                setValues({ ...values, [field]: Number(e.target.value) });
+                setApplied(null);
+              }}
+            />
+            <output htmlFor={`${id}-${field}`}>{mm(values[field])} mm</output>
+          </div>
         ))}
-      </div>
+        <div className="row">
+          {ACTUATION_PRESETS.map(({ name, ...preset }) => (
+            <button key={name} onClick={() => (setValues(preset), setApplied(null))}>
+              {name} <span className="dim">{mm(preset.init)} / {mm(preset.press)} / {mm(preset.release)}</span>
+            </button>
+          ))}
+        </div>
+      </Unavailable>
       <InspectorFooter
         result={
-          problem
-            ? { text: problem, tone: 'warn' }
-            : (applied ?? {
-                text: !selected.length
-                  ? 'Select keys on the keyboard. Shift-click adds to the selection.'
-                  : pending
-                    ? 'Not applied yet. The keyboard keeps its current values until you apply.'
-                    : 'The selected keys already have these values.',
-              })
+          block
+            ? null
+            : problem
+              ? { text: problem, tone: 'warn' }
+              : (applied ?? {
+                  text: !selected.length
+                    ? 'Select keys on the keyboard. Shift-click adds to the selection.'
+                    : pending
+                      ? 'Not applied yet. The keyboard keeps its current values until you apply.'
+                      : 'The selected keys already have these values.',
+                })
         }
       >
-        <button className="primary" disabled={!selected.length || problem !== null || !pending} onClick={() => void apply()}>
+        <button
+          className="primary"
+          disabled={!selected.length || !!block || problem !== null || !pending}
+          onClick={() => void apply()}
+        >
           {selected.length ? `Apply to ${selected.length} key${selected.length === 1 ? '' : 's'}` : 'Apply to selected keys'}
         </button>
       </InspectorFooter>
