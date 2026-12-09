@@ -51,7 +51,7 @@ const input = (section: BoardInput['section'], p: ProfileView | null, more: Part
 const W = { index: 32, label: 'W' };
 
 describe('actuation', () => {
-  it('shows mm only on keys off the usual depth, and on selected keys', () => {
+  it('shows mm on every key and colours only the keys off the usual depth', () => {
     const p = profile({ 32: { press: 40 } });
     const usual = usualDepth(p, 0);
     expect(usual).toBe(200);
@@ -59,9 +59,8 @@ describe('actuation', () => {
     expect(w.value).toBe('0.40');
     expect(w.heat).not.toBeNull();
     const a = keyFace(input('actuation', p), { index: 47, label: 'A' }, 40, usual);
-    expect([a.value, a.heat]).toEqual(['', null]);
+    expect([a.value, a.heat]).toEqual(['2.00', null]);
     expect(a.aria).toBe(', actuates at 2.00 millimetres');
-    expect(keyFace(input('actuation', p, { selected: new Set([47]) }), { index: 47, label: 'A' }, 40, usual).value).toBe('2.00');
   });
 
   it('colours shallow keys dark with light text and deep ones pale', () => {
@@ -77,6 +76,9 @@ describe('keys', () => {
     const w = keyFace(input('keys', p), W, 40, 200);
     expect([w.legend, w.mark, w.value]).toEqual(['Vol+', true, '']);
     expect(w.aria).toBe(', sends Vol+, changed');
+    // A remap shows in every section, not only in Keys.
+    const other = keyFace(input('actuation', p), W, 40, 200);
+    expect([other.legend, other.mark, other.tag]).toEqual(['Vol+', true, '']);
     const caps = keyFace(input('keys', p), { index: 46, label: 'Caps' }, 40, 200);
     expect([caps.legend, caps.tag, caps.aria]).toEqual(['Caps', 'S/L', ', Short/Long']);
   });

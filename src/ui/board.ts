@@ -119,42 +119,44 @@ export function calibrationCounts(
 }
 
 /**
- * What one key shows in a section. Actuation: the heat colour and the mm value of keys off the layer's usual depth
- * (and of selected keys). Keys: what it sends if not its own action, the dot, the mode tag, a dashed cap for Nothing.
+ * What one key shows in a section. Everywhere: what it sends if not its own action, the dot, a dashed cap for
+ * Nothing. Actuation: the mm value, and the heat colour of keys off the layer's usual depth. Keys: the mode tag.
  * SOCD: the pair badge. Calibration: the stored status, or this run's. Screen: dimmed. Lighting: nothing extra.
  */
 export function keyFace(input: BoardInput, key: { index: number; label: string }, room: number, usual: number): KeyFace {
   const { section, profile, layer } = input;
   const face: KeyFace = { legend: key.label, small: false, value: '', tag: '', badge: null, mark: false, heat: null, classes: [], aria: '' };
   const record = profile?.keys[layer]![key.index];
-  if (section === 'actuation' && record) {
-    const depth = depthOf(record);
-    face.aria = `, actuates at ${mm(depth)} millimetres`;
-    if (depth !== usual) face.heat = heatColor(depth);
-    if (depth !== usual || input.selected.has(key.index)) face.value = mm(depth);
-  } else if (section === 'keys' && record) {
+  if (record) {
     // A key's own action is what it sends out of the box on the first layer.
     const named = !sameAction(record.action, profile.keys[0]![key.index]!.factory);
     face.mark = isRemapped(record);
-    face.tag = modeTag(record);
     if (named) {
       face.legend = record.label;
       face.aria += `, sends ${record.label}`;
       if (doesNothing(record.action)) face.classes.push('nothing');
     }
     if (face.mark) face.aria += ', changed';
+  }
+  if (section === 'actuation' && record) {
+    const depth = depthOf(record);
+    face.aria += `, actuates at ${mm(depth)} millimetres`;
+    face.value = mm(depth);
+    if (depth !== usual) face.heat = heatColor(depth);
+  } else if (section === 'keys' && record) {
+    face.tag = modeTag(record);
     if (face.tag) face.aria += `, ${record.modeName}${record.modeTag === 'NRF' ? ` ${record.count} taps` : ''}`;
   } else if (section === 'socd') {
     const pair = pairOf(input.socd, key.index);
     if (pair >= 0) {
       face.badge = { text: String(pair + 1), tone: pair === 0 ? 'pair1' : 'pair2' };
-      face.aria = `, pair ${pair + 1}`;
+      face.aria += `, pair ${pair + 1}`;
     }
   } else if (section === 'calibration') {
     const kind = calibrationKind(input.calibration[key.index], input.calibrating);
     face.classes.push(`cal-${kind}`);
     if (kind === 'failed') face.badge = { text: '!', tone: 'error' };
-    face.aria = CAL_ARIA[kind];
+    face.aria += CAL_ARIA[kind];
   } else if (section === 'screen') {
     face.classes.push('faded');
   }

@@ -83,6 +83,8 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               aria-checked={isSelected}
               aria-label={key.label + face.aria}
               tabIndex={0}
+              // With Shift held Chromium shows the keyboard focus ring on a clicked key: clicks do not take focus.
+              onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => onSelect(key.index, e.shiftKey || e.ctrlKey || e.metaKey)}
               onKeyDown={(e) => {
                 if (e.key === ' ' || e.key === 'Enter') {
@@ -162,7 +164,8 @@ export function BoardLegend(props: Omit<Props, 'realtime' | 'screenLines' | 'onS
         <span>
           {lo} mm <span className="heat-scale" style={{ background: heatGradient() }} aria-hidden="true" /> {hi} mm
         </span>
-        <span>Keys at {mm(usualDepth(profile, layer))} mm keep their colour; the others show where they actuate.</span>
+        <span>Keys at {mm(usualDepth(profile, layer))} mm keep their colour.</span>
+        <span><span className="legend-dot" aria-hidden="true" />sends something else</span>
       </p>
     );
   }

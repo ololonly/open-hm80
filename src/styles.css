@@ -425,6 +425,8 @@ button.icon {
   align-items: center;
   gap: var(--space-4);
   min-height: 48px;
+  /* Pinned to the bottom of the column, so the legend above never moves it. */
+  margin-top: auto;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   background: var(--panel-live);
