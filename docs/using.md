@@ -5,10 +5,11 @@ For a quick start see the [README](../README.md).
 
 ## Pairing
 
-The first time, the app only listens and asks for a profile: import the `.hmc` file of the
-official driver (`Documents\config.m14.hmc`) or a backup. The import waits until you confirm the pairing, which
-shows the keyboard's firmware version and warns that this profile overwrites the keyboard's per-key settings
-(an unverified firmware needs an extra tick). After that the app syncs by itself on every connection, as long as:
+The first time, the app only listens and the window shows the setup screen in three steps: the keyboard found, a
+profile, and the confirmation. Import the `.hmc` file of the official driver (`Documents\config.m14.hmc`) or a
+backup with Import .hmc… there or in the header. The import waits until you confirm the pairing, which shows the
+keyboard's firmware version and warns that this profile overwrites the keyboard's per-key settings (an unverified
+firmware needs an extra tick). After that the app syncs by itself on every connection, as long as:
 
 - the profile file loads,
 - its layers are the ones confirmed (the app's own edits keep the pairing up to date),
@@ -18,6 +19,8 @@ shows the keyboard's firmware version and warns that this profile overwrites the
 Otherwise it keeps listening and says why: not paired yet, firmware changed, profile missing or unreadable,
 profile changed outside the app, broken firmware, or the connection halted after a firmware request or an
 identity change. A missing or unreadable profile is never replaced by factory defaults or a backup: import one.
+Whenever a confirmation is needed (and while an imported profile waits), the same screen comes back with the reason;
+the sections and the settings are hidden until you confirm or discard.
 
 ## Files
 

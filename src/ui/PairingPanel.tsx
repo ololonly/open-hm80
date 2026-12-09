@@ -1,33 +1,29 @@
-import { useEffect, useState } from 'react';
-import type { Attention, SessionState } from '../session/session';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { formatVersion } from './format';
+import type { Result } from './Inspector';
+import { KeyboardView } from './KeyboardView';
+import type { PairingStep, PairingView } from './status';
 
-/** What happened, for each reason the app keeps listening. */
-function explain(attention: Attention): string {
-  switch (attention.kind) {
-    case 'not-paired':
-      return 'This keyboard has not been paired with a profile yet.';
-    case 'firmware-changed':
-      return `The keyboard now runs firmware ${formatVersion(attention.current)}. The pairing was confirmed for ${formatVersion(attention.paired)}.`;
-    case 'profile-missing':
-      return 'There is no stored profile. Import one below: the app never falls back to factory defaults.';
-    case 'profile-corrupt':
-      return 'The stored profile file cannot be read. Import a profile below; the unreadable file is kept as a backup.';
-    case 'profile-changed':
-      return 'The stored profile file was changed outside the app since the pairing was confirmed.';
-    case 'broken-firmware':
-      return 'The keyboard runs a firmware build reported as broken (no key presses, no lighting). The app will not pair with it. Install another version with the official HM Driver.';
-    case 'halted':
-      return 'The app stopped answering for this connection (see the notice above). Unplug the keyboard and plug it in again to start over.';
-  }
+const NO_KEYS: ReadonlySet<number> = new Set();
+const ignore = () => {};
+
+interface Props {
+  state: SessionState;
+  view: PairingView;
+  screenLines: readonly [string, string];
+  /** The window's result line: what became of an import. */
+  result: Result | null;
+  /** The window's banners, above everything. */
+  children?: ReactNode;
 }
 
 /**
- * There are no Start/Stop syncing buttons: once paired, the app syncs by itself. When it needs the user,
- * this says why and, where it is safe, asks to confirm which profile becomes the master copy.
+ * The first connection, and every later case that needs the user: the keyboard, the profile and the confirmation as
+ * three steps. There are no Start/Stop syncing buttons: once paired, the app syncs by itself.
  */
-export function PairingPanel({ state }: { state: SessionState }) {
+export function PairingPanel({ state, view, screenLines, result, children }: Props) {
   const [agreedUnverified, setAgreedUnverified] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,22 +35,6 @@ export function PairingPanel({ state }: { state: SessionState }) {
     setProblem(null);
   }, [attention?.kind, firmware?.join('.')]);
 
-  if (state.phase === 'disconnected') {
-    return (
-      <section className="panel">
-        <h2>Waiting for the keyboard</h2>
-        <p>The app finds the keyboard by itself and reconnects when it replugs.</p>
-        {state.error && <p className="note warn">{state.error}</p>}
-      </section>
-    );
-  }
-
-  const confirmable =
-    firmware !== null &&
-    (attention === null
-      ? state.phase === 'active' && pendingImport !== null
-      : ['not-paired', 'firmware-changed', 'profile-changed', 'profile-missing', 'profile-corrupt'].includes(attention.kind) &&
-        (pendingImport !== null || (attention.kind !== 'profile-missing' && attention.kind !== 'profile-corrupt')));
   const needsAck = firmware !== null && !state.firmwareKnown;
 
   const confirmPairing = async () => {
@@ -71,69 +51,116 @@ export function PairingPanel({ state }: { state: SessionState }) {
   };
 
   return (
-    <section className="panel">
-      <h2>
-        {state.phase === 'active' ? 'Syncing' : attention ? 'The keyboard needs you' : `Listening on ${state.port}`}
-      </h2>
-      {state.phase === 'active' && (
-        <p>
-          {state.pulled === 0
-            ? 'The keyboard already matched this profile: no key records were overwritten.'
-            : `The keyboard has taken ${state.pulled} key record${state.pulled === 1 ? '' : 's'} so far.`}
-        </p>
-      )}
-      {state.phase === 'listening' && !attention && <p>Listening only, waiting for a few consistent heartbeats.</p>}
-      {attention && (
-        <p className="note warn">
-          {pendingImport !== null && (attention.kind === 'profile-missing' || attention.kind === 'profile-corrupt')
-            ? `The imported file ${pendingImport} is waiting for your confirmation below.`
-            : explain(attention)}
-        </p>
-      )}
+    <section className="pairing" aria-labelledby="pairing-heading">
+      {children}
+      <div className="pairing-head">
+        <h1 id="pairing-heading">{view.heading}</h1>
+        <p>{view.lead}</p>
+      </div>
 
-      {confirmable && firmware && (
-        <>
-          <h3>Confirm the pairing</h3>
+      <ol className="steps">
+        {view.steps.map((step, i) => (
+          <Step key={i} step={step} n={i + 1} />
+        ))}
+      </ol>
+
+      <div className="pairing-board">
+        <KeyboardView
+          section="lighting"
+          profile={null}
+          layer={0}
+          selected={NO_KEYS}
+          realtime={state.realtime}
+          socd={null}
+          calibration={[]}
+          calibrating={false}
+          screenLines={screenLines}
+          onSelect={ignore}
+        />
+      </div>
+
+      <div className="pairing-card">
+        {view.reason && <div className="notice"><p>{view.reason}</p></div>}
+        <div className="pairing-facts">
           <dl className="facts">
             <dt>Master copy</dt>
-            <dd>{pendingImport !== null ? `the imported file ${pendingImport}` : 'the stored profile'}</dd>
+            <dd className="fact">
+              {pendingImport !== null ? `${pendingImport} (imported)` : state.profileStatus === 'ok' ? 'the stored profile' : '—'}
+            </dd>
             <dt>Keyboard firmware</dt>
-            <dd>{formatVersion(firmware)}</dd>
-          </dl>
-          <p>
-            <strong>This profile overwrites the keyboard's per-key settings.</strong> The keyboard never reports them;
-            after you confirm it downloads every layer that differs from this profile (actuation, rapid trigger, key
-            mapping). From then on the app syncs by itself whenever the keyboard is connected.
-          </p>
-          {needsAck && (
-            <label className="consent">
-              <input type="checkbox" checked={agreedUnverified} onChange={(e) => setAgreedUnverified(e.target.checked)} />
-              <span>
-                Firmware {formatVersion(firmware)} was never verified with this protocol. I understand the app will
-                talk to it anyway.
-              </span>
-            </label>
-          )}
-          <div className="row">
-            <button
-              className="primary"
-              disabled={busy || (needsAck && !agreedUnverified)}
-              onClick={() => void confirmPairing()}
-            >
-              Confirm and sync
-            </button>
-            {pendingImport !== null && (
-              <button disabled={busy} onClick={() => void session.discardImport()}>
-                Discard the import
-              </button>
+            <dd className="fact">{firmware ? formatVersion(firmware) : '—'}</dd>
+            {state.pairedFirmware && (
+              <>
+                <dt>Paired for firmware</dt>
+                <dd>{formatVersion(state.pairedFirmware)}</dd>
+              </>
             )}
+            <dt>Backups</dt>
+            <dd>kept next to profile.hmc, last five</dd>
+          </dl>
+          <div className="notice">
+            <p>
+              <b>This profile overwrites the keyboard's per-key settings.</b> The keyboard never reports them, so after
+              you confirm it downloads every layer that differs: actuation, rapid trigger, key mapping.
+            </p>
           </div>
-        </>
-      )}
-      {problem && <p className="note warn">{problem}</p>}
-      {state.pairedFirmware && (
-        <p className="note">Paired for firmware {formatVersion(state.pairedFirmware)}.</p>
-      )}
+        </div>
+        {needsAck && view.confirmable && firmware && (
+          <label className="consent">
+            <input type="checkbox" checked={agreedUnverified} onChange={(e) => setAgreedUnverified(e.target.checked)} />
+            <span>
+              Firmware {formatVersion(firmware)} was never verified with this protocol. I understand the app will talk
+              to it anyway.
+            </span>
+          </label>
+        )}
+        <div className="row">
+          <button
+            className="primary"
+            disabled={busy || !view.confirmable || (needsAck && !agreedUnverified)}
+            onClick={() => void confirmPairing()}
+          >
+            Confirm and sync
+          </button>
+          {/* The header's file input, so an import ends the same way from either button. */}
+          <button disabled={busy} onClick={() => document.getElementById('import-file')?.click()}>
+            {pendingImport !== null ? 'Choose another file…' : 'Import .hmc…'}
+          </button>
+          {pendingImport !== null && (
+            <button disabled={busy} onClick={() => void session.discardImport()}>
+              Discard the import
+            </button>
+          )}
+          <span className="spacer" />
+          <span className="note">After this the app syncs by itself. It asks again only if the firmware or the profile changes.</span>
+        </div>
+        <p role="status" className={`result${problem ? ' warn' : result?.tone ? ` ${result.tone}` : ''}`}>
+          {problem ?? result?.text}
+        </p>
+      </div>
     </section>
+  );
+}
+
+function Step({ step, n }: { step: PairingStep; n: number }) {
+  return (
+    <li className={`step ${step.status}`} aria-current={step.status === 'current' ? 'step' : undefined}>
+      <span className="step-mark" aria-hidden="true">
+        {step.status === 'done' ? (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M2.5 7.5l3 3 6-7" />
+          </svg>
+        ) : step.status === 'blocked' ? (
+          '!'
+        ) : (
+          n
+        )}
+      </span>
+      <span>
+        <b>{step.title}</b>
+        <br />
+        <span className="caption">{step.detail}</span>
+      </span>
+    </li>
   );
 }

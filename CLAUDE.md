@@ -66,7 +66,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   The inspector's header says under the scope what the selection does now (`inspectorLine` in `describe.ts`, tested);
   panels have no headings of their own. When the core would refuse every edit (`editBlock` in `status.ts`: not
   syncing, or an import waits), `Unavailable` (`Inspector.tsx`) puts the reason and, where there is one, "Review
-  pairing" above the panel's controls, which stay in place in a disabled fieldset; footer buttons are disabled too.
+  pairing" (back to the pairing screen) above the panel's controls, which stay in place in a disabled fieldset; footer buttons are disabled too.
   Keys (`KeysPanel.tsx`, pure logic in `keys.ts`, tested): mode select with a line on what it does, one or two action
   cells named by the mode (the active one is filled from one catalogue with search and group chips, then the next
   empty cell becomes active), count/time with their ranges, the jitter checkbox; fields the selected keys disagree on
@@ -85,6 +85,13 @@ Therefore, and not to be weakened for convenience or simpler code:
   the header line comes from `calibrationLine` / `screenLine` (`describe.ts`, tested), and the board's own screen says
   "Calibrating" or "Uploading N%" during a run. Tried by the user in the app on the keyboard;
   the "run was lost to an unplug" message has not been confirmed there.
+  Pairing (`PairingPanel.tsx`) replaces the workspace under the header while `pairingView` (`status.ts`, tested) says
+  the user is needed: an import waits, the app listens for any reason but a halt (the banners cover halts), or a first
+  connection is settling. Three steps (keyboard, profile, confirmation; done / current / blocked), a plain board, the
+  reason, the facts, the overwrite warning, Confirm and sync (enabled exactly where the old panel offered it, with the
+  unverified-firmware tick), Import (the header's file input) and Discard. While it is up the header shows no
+  sections: the workspace is not reachable until the user confirms or discards. Seen by the user in the app on the
+  keyboard, first connection (no pairing record) and Confirm and sync included.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.

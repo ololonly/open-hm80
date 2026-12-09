@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionState } from '../src/session/session';
-import { calibrationLost, headerStatus, layerNote } from '../src/ui/status';
+import { calibrationLost, headerStatus, layerNote, pairingView } from '../src/ui/status';
 
 const base = {
   phase: 'active',
@@ -84,5 +84,84 @@ describe('calibrationLost', () => {
     expect(calibrationLost(gone, { calibrating: false, phase: 'listening' }, true)).toBe(false);
     expect(calibrationLost(idle, run, true)).toBe(false);
     expect(calibrationLost(idle, idle, true)).toBe(true);
+  });
+});
+
+describe('pairingView', () => {
+  const paired = { pendingImport: null, profileStatus: 'ok', pairedFirmware: [2, 5, 9] } as const;
+  const view = (over: Partial<Record<keyof SessionState, unknown>> = {}) => pairingView(state({ ...paired, ...over }));
+  const statuses = (v: ReturnType<typeof pairingView>) => v?.steps.map((s) => s.status);
+
+  it('is there only when the user is needed', () => {
+    expect(view()).toBeNull(); // syncing
+    expect(view({ phase: 'disconnected' })).toBeNull();
+    expect(view({ phase: 'listening', attention: null })).toBeNull(); // paired, settling
+    expect(view({ phase: 'listening', halt: 'identity-changed', attention: { kind: 'halted' } })).toBeNull(); // banners
+    expect(view({ phase: 'disconnected', pairedFirmware: null })).toBeNull(); // before the core is heard from
+  });
+
+  it('walks a first connection through three steps', () => {
+    const settling = view({ phase: 'listening', attention: null, pairedFirmware: null, firmware: null });
+    expect(settling?.heading).toBe('Set up your HM80');
+    expect(statuses(settling)).toEqual(['current', 'done', 'todo']);
+    expect(settling?.confirmable).toBe(false);
+
+    const noProfile = view({ phase: 'listening', attention: { kind: 'profile-missing' }, pairedFirmware: null, profileStatus: 'missing' });
+    expect(statuses(noProfile)).toEqual(['done', 'current', 'todo']);
+    expect(noProfile?.steps[0].detail).toBe('COM5 · firmware 2.5.9 verified');
+    expect(noProfile?.confirmable).toBe(false);
+    expect(noProfile?.reason).toContain('never falls back to factory defaults');
+
+    const imported = view({
+      phase: 'listening',
+      attention: { kind: 'profile-missing' },
+      pairedFirmware: null,
+      profileStatus: 'missing',
+      pendingImport: 'config.m14.hmc',
+    });
+    expect(statuses(imported)).toEqual(['done', 'done', 'current']);
+    expect(imported?.steps[1]).toMatchObject({ title: 'Profile imported', detail: 'config.m14.hmc' });
+    expect(imported?.confirmable).toBe(true);
+    expect(imported?.lead).toMatch(/only listens/);
+  });
+
+  it('asks again for every reason that needs a confirmation, and explains it', () => {
+    for (const attention of [
+      { kind: 'not-paired' },
+      { kind: 'firmware-changed', paired: [2, 5, 7], current: [2, 5, 9] },
+      { kind: 'profile-changed' },
+    ]) {
+      const v = view({ phase: 'listening', attention });
+      expect(v?.confirmable).toBe(true);
+      expect(statuses(v)).toEqual(['done', 'done', 'current']);
+      expect(v?.reason).toBeTruthy();
+    }
+    expect(view({ phase: 'listening', attention: { kind: 'firmware-changed', paired: [2, 5, 7], current: [2, 5, 9] } })?.reason).toBe(
+      'The keyboard now runs firmware 2.5.9. The pairing was confirmed for 2.5.7.',
+    );
+    const corrupt = view({ phase: 'listening', attention: { kind: 'profile-corrupt' }, profileStatus: 'corrupt' });
+    expect(corrupt?.heading).toBe('Confirm the pairing again');
+    expect(corrupt?.confirmable).toBe(false);
+    expect(corrupt?.steps[1].detail).toBe('The stored file cannot be read');
+  });
+
+  it('lets an import replace the profile while syncing', () => {
+    const v = view({ pendingImport: 'backup.hmc' });
+    expect(v?.confirmable).toBe(true);
+    expect(v?.lead).toMatch(/keeps syncing/);
+    // Unplugged with the import waiting: nothing to confirm until it is back.
+    const gone = view({ phase: 'disconnected', firmware: null, pendingImport: 'backup.hmc' });
+    expect(statuses(gone)).toEqual(['current', 'done', 'todo']);
+    expect(gone?.confirmable).toBe(false);
+  });
+
+  it('never confirms where the core refuses', () => {
+    const broken = view({ phase: 'listening', attention: { kind: 'broken-firmware' }, firmwareBroken: true });
+    expect(statuses(broken)).toEqual(['blocked', 'done', 'todo']);
+    expect(broken?.confirmable).toBe(false);
+    const halted = view({ phase: 'listening', attention: { kind: 'halted' }, pendingImport: 'a.hmc' });
+    expect(halted?.steps[0].status).toBe('blocked');
+    expect(halted?.confirmable).toBe(false);
+    expect(view({ phase: 'listening', attention: null, pendingImport: 'a.hmc' })?.confirmable).toBe(false); // settling
   });
 });
