@@ -83,7 +83,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   a progress group (`<progress>`, elapsed time and seconds since the keyboard last asked, `uploadTiming` in `format.ts`)
   that leads the panel while uploading and stays under the image with how the upload ended. Both use `Unavailable`;
   the header line comes from `calibrationLine` / `screenLine` (`describe.ts`, tested), and the board's own screen says
-  "Calibrating" or "Uploading N%" during a run. Rendered in headless Edge with a fake IPC layer only.
+  "Calibrating" or "Uploading N%" during a run. Tried by the user in the app on the keyboard;
+  the "run was lost to an unplug" message has not been confirmed there.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.
