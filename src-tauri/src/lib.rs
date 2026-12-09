@@ -262,12 +262,40 @@ fn cancel_screen_upload(app: AppHandle) {
     with_core(&app, sync::Core::cancel_screen_upload);
 }
 
-/// Check for updates now, like the tray's Check for updates: the answer is a dialog, and installing keeps every
-/// refusal the tray path has.
+/// Where checking for and installing updates stands, for a window that just opened; changes arrive as `update`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn get_update(app: AppHandle) -> update::UpdateView {
+    update::view(&app)
+}
+
+/// Check for updates now, like the tray's Check for updates. The answer arrives as `update`.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 fn check_for_updates(app: AppHandle) {
     update::check_now(&app);
+}
+
+/// Install the update found, restarting the app. Refused while an import waits, calibrating or uploading to the
+/// screen; the reason arrives as `update`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn install_update(app: AppHandle) {
+    update::install_now(&app);
+}
+
+/// "Later": do not ask about this version again until the user checks by hand.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn dismiss_update(app: AppHandle) {
+    update::later(&app);
+}
+
+/// Turn background update checks on or off; kept in `settings.json`.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn set_auto_update(app: AppHandle, on: bool) -> Result<(), String> {
+    update::set_auto(&app, on)
 }
 
 /// Stop a calibration run so the keyboard is not left measuring, and cancel a screen upload so it is not left
@@ -318,11 +346,11 @@ pub fn run() {
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
             let dir = app.path().app_data_dir()?;
-            app.manage(Mutex::new(sync::Core::new(store::Store::new(dir))));
+            app.manage(Mutex::new(sync::Core::new(store::Store::new(dir.clone()))));
             tray::create(app.handle())?;
             let handle = app.handle().clone();
             thread::Builder::new().name("hm80-core".into()).spawn(move || monitor::run(&handle))?;
-            update::start(app.handle())?;
+            update::start(app.handle(), dir)?;
             if !std::env::args_os().any(|arg| arg == tray::AUTOSTART_ARG) {
                 tray::open_window(app.handle());
             }
@@ -354,7 +382,11 @@ pub fn run() {
             stop_calibration,
             start_screen_upload,
             cancel_screen_upload,
-            check_for_updates
+            get_update,
+            check_for_updates,
+            install_update,
+            dismiss_update,
+            set_auto_update
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Tauri application");

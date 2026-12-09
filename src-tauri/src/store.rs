@@ -1,4 +1,4 @@
-//! The profile file and the pairing record, both in the app's data directory.
+//! The profile file, the pairing record and the app's settings, all in the app's data directory.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 const PROFILE: &str = "profile.hmc";
 const PAIRING: &str = "pairing.json";
+const SETTINGS: &str = "settings.json";
 /// Previous versions of the profile kept, as `profile.hmc.1` (newest) to `profile.hmc.5`.
 const BACKUPS: usize = 5;
 const PAIRING_FORMAT: u32 = 1;
@@ -116,6 +117,30 @@ impl Store {
     }
 }
 
+/// The app's own settings, `settings.json`. Nothing in it touches the profile or the pairing.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    check_for_updates: bool,
+}
+
+/// Whether to check for updates by itself. A missing or unreadable `settings.json` in `dir` means yes.
+#[must_use]
+pub fn load_auto_update(dir: &Path) -> bool {
+    let settings = fs::read(dir.join(SETTINGS)).ok().and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok());
+    settings.is_none_or(|s| s.check_for_updates)
+}
+
+/// Write whether to check for updates by itself, atomically like the profile.
+///
+/// # Errors
+/// If the write fails. A failed write leaves the previous file in place.
+pub fn save_auto_update(dir: &Path, on: bool) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let json = serde_json::to_vec_pretty(&Settings { check_for_updates: on }).map_err(io::Error::other)?;
+    write_atomic(&dir.join(SETTINGS), &json)
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
     let mut file = File::create(&tmp)?;
@@ -174,6 +199,18 @@ pub(crate) mod tests {
         let other = Pairing { format: 2, ..pairing };
         store.save_pairing(&other).expect("saves");
         assert_eq!(store.load_pairing(), None);
+    }
+
+    #[test]
+    fn auto_update_is_on_unless_saved_off() {
+        let dir = temp_dir("settings");
+        assert!(load_auto_update(&dir), "no file");
+        save_auto_update(&dir, false).expect("saves");
+        assert!(!load_auto_update(&dir));
+        assert!(!dir.join("settings.tmp").exists(), "the temporary file was renamed");
+        fs::write(dir.join(SETTINGS), b"{").expect("writes");
+        assert!(load_auto_update(&dir), "an unreadable file is the default");
+        assert_eq!(Store::new(dir).load_profile(), Loaded::Missing, "no profile appeared");
     }
 
     #[test]

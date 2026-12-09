@@ -55,6 +55,9 @@ fn focus_or_create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The tray menu's update item, renamed when an update is found.
+struct UpdateItem(MenuItem<tauri::Wry>);
+
 /// Put the icon in the tray with its menu: Open, Start with Windows, Check for updates, Quit.
 pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let tooltip = tooltip(Phase::default(), None);
@@ -67,12 +70,14 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         autolaunch().and_then(|a| a.is_enabled()).unwrap_or(false),
         None::<&str>,
     )?;
+    let update = MenuItem::with_id(app, "update", "Check for updates…", true, None::<&str>)?;
+    app.manage(UpdateItem(update.clone()));
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, "open", "Open", true, None::<&str>)?,
             &autostart,
-            &MenuItem::with_id(app, "update", "Check for updates…", true, None::<&str>)?,
+            &update,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
@@ -90,7 +95,11 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => open_window(app),
             "autostart" => toggle_autostart(app, &autostart),
-            "update" => crate::update::check_now(app),
+            // The answer, or the found update, is shown in the window.
+            "update" => {
+                crate::update::from_tray(app);
+                open_window(app);
+            }
             "quit" => quit(app),
             _ => {}
         })
@@ -132,6 +141,14 @@ fn toggle_autostart(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
             .kind(MessageDialogKind::Error)
             .show(|_| {});
     }
+}
+
+/// Rename the tray's update item. On the main thread, without waiting: the caller may hold a lock a command needs.
+pub fn set_update_text(app: &AppHandle, text: String) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = handle.state::<UpdateItem>().0.set_text(text);
+    });
 }
 
 /// Follow a published snapshot: update the tooltip if its text changed, and open the window if a new reason

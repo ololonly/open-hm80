@@ -1,4 +1,4 @@
-import type { Attention, SessionState } from '../session/session';
+import type { Attention, SessionState, UpdateStatus } from '../session/session';
 import { formatVersion } from './format';
 
 /** The pill's colour: teal syncing, amber listening or stopped, grey offline, blue while a run holds the window. */
@@ -269,4 +269,41 @@ export function layerNote(
   if (!state.liveSettings) return { text: `Keyboard stays on ${name(active)}: switching needs syncing`, warn: true };
   if (locked) return { text: `Keyboard stays on ${name(active)} until the run ends`, warn: true };
   return null;
+}
+
+/** What installing an update does, in one line. */
+export const UPDATE_EFFECT =
+  'Installing restarts the app in a few seconds. Syncing pauses meanwhile; the keyboard keeps working on the settings it stores.';
+
+/** Why an update cannot be installed now, in the core's words, or null. The core refuses these too. */
+export function updateBlock(state: Pick<SessionState, 'pendingImport' | 'calibrating' | 'screenUpload'>): string | null {
+  if (state.pendingImport !== null) return 'Confirm or discard the imported profile first.';
+  if (state.calibrating) return 'Stop calibration first (Stop and save).';
+  if (uploadRunning(state)) return 'Wait for the screen upload to finish, or cancel it.';
+  return null;
+}
+
+/** One line on where checking for or installing an update stands; null when nothing was checked yet. */
+export function updateLine(status: UpdateStatus): { text: string; tone?: 'ok' | 'warn' } | null {
+  switch (status.kind) {
+    case 'idle':
+      return null;
+    case 'checking':
+      return { text: 'Checking for updates…' };
+    case 'up-to-date':
+      return { text: `Up to date (${status.version}).`, tone: 'ok' };
+    case 'available':
+      return { text: `open-hm80 ${status.version} is available.`, tone: 'ok' };
+    case 'downloading': {
+      const got =
+        status.total && status.total > 0
+          ? `${uploadPercent({ sent: status.received, total: status.total })}%`
+          : `${(status.received / 1048576).toFixed(1)} MB`;
+      return { text: `Downloading open-hm80 ${status.version}… ${got}` };
+    }
+    case 'installing':
+      return { text: `Starting the installer for ${status.version}. The app restarts in a few seconds.` };
+    case 'failed':
+      return { text: status.error, tone: 'warn' };
+  }
 }

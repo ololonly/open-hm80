@@ -54,8 +54,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   core's snapshots, reads the shown profile as structured data (`get_profile`) and sends commands
   (`src/session/session.ts`). Drawing geometry and display helpers live in `src/ui`. The window shell follows the
   redesign mockups (tokens in `src/styles.css`, dark only, system fonts, no network): `Header.tsx` (status pill and
-  detail from `status.ts`, Import/Export, the Details popover with the app version and `check_for_updates`, which
-  reuses `update::check_now`, and the sections in three groups), `LayerBar.tsx`, `LiveBar.tsx`, and the inspector,
+  detail from `status.ts`, Import/Export, the Details popover with the app version, `check_for_updates` and the update's state, and the sections in
+  three groups), `LayerBar.tsx`, `LiveBar.tsx`, and the inspector,
   whose panels put their result text and buttons in its fixed footer through `InspectorFooter` (`Inspector.tsx`).
   The keyboard drawing (`KeyboardView.tsx`) takes the section and shows what it is about, from pure `keyFace` in
   `board.ts` (tested): in every section the action where it is not the key's own, the changed dot and a dashed cap
@@ -145,6 +145,17 @@ Therefore, and not to be weakened for convenience or simpler code:
   keyboard last asked for data; nothing times out by itself. Hardware-verified with BMP and PNG stills and a cancel
   midway, and with animated GIFs (3 frames and 52 frames, and a cancel midway); an unplug during an upload has not
   been tried.
+- Updates (`src-tauri/src/update.rs`): one thread checks and installs; its state (`UpdateView`: status, `offer`,
+  `auto`) reaches the window as the `update` event and `get_update`, not the core snapshot, so a window opened later
+  sees an offer found while it was closed. No native dialogs: Details shows checking / up to date / available /
+  downloading with progress / failed, and while `offer` is set a strip under the header (`UpdateOffer` in
+  `Header.tsx`) asks "Install and restart" or "Later" (`dismiss_update`; `should_prompt` keeps Later until a check by
+  hand). A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
+  (`install_update`) checks again so `relaunch_args` follow the window, and is refused while an import waits, while
+  calibrating or uploading (`updateBlock` in `status.ts` says it in the window). "Check for updates automatically" is
+  `settings.json` in the data folder (`store::load_auto_update`, missing or unreadable = on). The dialog plugin stays
+  for the Export save dialog and the autostart error. Rendered in headless Edge with a fake IPC layer only; not yet
+  seen in the app.
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
