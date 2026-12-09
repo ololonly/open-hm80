@@ -33,8 +33,11 @@ keys (Actuation, Keys, SOCD), Layer (Lighting) and Whole keyboard (Calibration, 
 uploading an image the other sections and Import are dimmed. The left column holds the layer bar (a teal dot marks
 the keyboard's layer), the keyboard (which shows what the open section is about: actuation depth, assignments and
 key modes, SOCD pairs, calibration status, or the screen, with a legend under it), the selection and the live travel of the last key pressed; the right one is the
-inspector, whose fixed footer keeps a result line (teal applied, amber refused) above the buttons. This layout is not
-yet verified on screen.
+inspector: its header says what the selection does now ("Taps send Esc, holding sends Ctrl."), and its fixed footer
+keeps a result line (teal applied, amber refused) above the buttons. In Keys one catalogue (search and group chips)
+fills the active action cell of the chosen mode; keys that disagree show "Mixed" until a value is chosen. While the app
+only listens, the controls stay visible but dimmed, with the reason and "Review pairing". This layout is not yet
+verified on screen.
 
 Not ported yet: custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.

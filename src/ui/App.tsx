@@ -3,6 +3,7 @@ import { session, useSession } from '../session/useSession';
 import { CalibrationPanel } from './CalibrationPanel';
 import { ActuationPanel } from './ActuationPanel';
 import { LAYERS } from './constants';
+import { inspectorLine } from './describe';
 import { formatVersion } from './format';
 import { Header, WHOLE_KEYBOARD, type Section } from './Header';
 import { InspectorContext, type Result } from './Inspector';
@@ -15,7 +16,7 @@ import { LiveBar } from './LiveBar';
 import { PairingPanel } from './PairingPanel';
 import { ScreenPanel } from './ScreenPanel';
 import { SocdPanel } from './SocdPanel';
-import { layerNote, uploadRunning } from './status';
+import { editBlock, layerNote, uploadRunning } from './status';
 
 const PHASE_TEXT = {
   disconnected: 'Not connected',
@@ -90,6 +91,9 @@ export function App() {
   );
 
   const socd = state.socd?.[layer] ?? null;
+  const block = editBlock(state);
+  const records = state.profile ? selectedList.map((k) => state.profile!.keys[layer]![k]!) : [];
+  const line = state.profile ? inspectorLine(section, layer, records, state.liveSettings ? state.lighting[layer] ?? null : null) : '';
 
   const stuck =
     state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
@@ -104,17 +108,17 @@ export function App() {
       <p className="note">Actuation, lighting and key assignments appear here once a profile is chosen.</p>
     </section>
   ) : section === 'actuation' ? (
-    <ActuationPanel profile={state.profile} layer={layer} selected={selectedList} syncing={state.phase === 'active'} />
+    <ActuationPanel profile={state.profile} layer={layer} selected={selectedList} block={block} />
   ) : section === 'lighting' ? (
-    <LightingPanel state={state} layer={layer} />
+    <LightingPanel state={state} layer={layer} block={block} />
   ) : section === 'keys' ? (
-    <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} />
+    <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} block={block} />
   ) : section === 'calibration' ? (
     <CalibrationPanel state={state} selected={selectedList} />
   ) : section === 'screen' ? (
     <ScreenPanel state={state} />
   ) : (
-    <SocdPanel state={state} layer={layer} selected={selectedList} />
+    <SocdPanel state={state} layer={layer} selected={selectedList} block={block} onShowLayer={chooseLayer} />
   );
 
   return (
@@ -191,10 +195,15 @@ export function App() {
         <aside className="inspector" id="inspector" role="tabpanel" aria-label={scope}>
           <div className="inspector-head">
             <p className="fact">{scope}</p>
+            {line && <p className="caption">{line}</p>}
           </div>
           <InspectorContext.Provider value={inspector}>
             <div className="inspector-body">
-              {(state.phase === 'listening' || state.pendingImport !== null) && <PairingPanel state={state} />}
+              {(state.phase === 'listening' || state.pendingImport !== null) && (
+                <div id="pairing">
+                  <PairingPanel state={state} />
+                </div>
+              )}
               {panel}
             </div>
           </InspectorContext.Provider>

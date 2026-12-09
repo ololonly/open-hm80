@@ -68,6 +68,34 @@ export function headerStatus(state: SessionState): HeaderStatus {
   }
 }
 
+/** Why settings cannot be changed now, and whether the pairing panel is the way out. */
+export interface EditBlock {
+  text: string;
+  pairing: boolean;
+}
+
+/**
+ * Why the core would refuse every settings edit now (`Core::edit` in src-tauri/src/sync.rs), or null while it syncs.
+ * Calibration and screen uploads lock the window on their own section, so they are not repeated here.
+ */
+export function editBlock(state: Pick<SessionState, 'phase' | 'attention' | 'pendingImport'>): EditBlock | null {
+  if (state.pendingImport !== null) return { text: 'Confirm or discard the imported profile first.', pairing: true };
+  switch (state.phase) {
+    case 'active':
+      return null;
+    case 'disconnected':
+      return { text: 'Changes need syncing. The keyboard is not connected.', pairing: false };
+    case 'listening':
+      return state.attention
+        ? {
+            text: `Changes need syncing. ${REASON[state.attention.kind]}.`,
+            // Broken firmware and a halt have no way out in the window.
+            pairing: state.attention.kind !== 'halted' && state.attention.kind !== 'broken-firmware',
+          }
+        : { text: 'Changes need syncing. The app is waiting for a few consistent heartbeats.', pairing: false };
+  }
+}
+
 /** What the layer bar says next to its tabs. `warn` is amber; `active` puts the teal dot in front. */
 export interface LayerNote {
   text: string;

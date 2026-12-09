@@ -1,68 +1,72 @@
 import { useEffect, useId, useState } from 'react';
-import type { ActionGroup, KeyRecord, Modes, ProfileView, SessionState } from '../session/session';
+import type { ActionGroup, Modes, ProfileView, SessionState } from '../session/session';
 import { session } from '../session/useSession';
-import { isRemapped, modeProblem, sameAction } from './format';
-import { InspectorFooter } from './Inspector';
-import { KEY_LABELS } from './layout';
+import { sameAction } from './format';
+import { InspectorFooter, Unavailable, type Result } from './Inspector';
+import { cellLabels, formOf, formProblem, MIXED, MODE_HELP, nextCell, shownActions, type KeysForm } from './keys';
+import type { EditBlock } from './status';
 
 interface Props {
   state: SessionState;
   profile: ProfileView;
   layer: number;
   selected: readonly number[];
+  block: EditBlock | null;
 }
 
-type Note = { text: string; warn: boolean } | null;
-type Slots = readonly [readonly number[] | null, readonly number[] | null];
+type Action = readonly number[];
+
+const BLANK: KeysForm = { mode: 0, slots: [null, null], count: 10, time: 10, jitter: false };
+const isAction = (a: Action | null | typeof MIXED): a is Action => a !== null && a !== MIXED;
+const plural = (n: number) => `${n} key${n === 1 ? '' : 's'}`;
 
 /**
- * What the selected keys do on the layer shown: an action from the core's catalog in a key mode (Press is a plain
- * key), or their default. The catalog fills the action slot that is chosen; modes with two actions have two.
+ * What the selected keys do on the layer shown: a key mode with one or two actions from the core's catalog, and its
+ * numbers. Fields the keys disagree on show "Mixed" and must be chosen before Apply. Modes the app cannot set
+ * (the official app's old Cover mode, unknown ones) are shown and can only be removed.
  */
-export function KeysPanel({ state, profile, layer, selected }: Props) {
+export function KeysPanel({ state, profile, layer, selected, block }: Props) {
   const id = useId();
   const [groups, setGroups] = useState<ActionGroup[]>([]);
   const [modes, setModes] = useState<Modes | null>(null);
-  const [mode, setMode] = useState(0);
-  const [slots, setSlots] = useState<Slots>([null, null]);
-  const [slot, setSlot] = useState<0 | 1>(0);
-  const [count, setCount] = useState(10);
-  const [time, setTime] = useState(10);
-  const [jitter, setJitter] = useState(false);
+  const [form, setForm] = useState<KeysForm>(BLANK);
+  const [cell, setCell] = useState(0);
+  const [group, setGroup] = useState('Keys');
+  const [query, setQuery] = useState('');
   const [picking, setPicking] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote] = useState<Result | null>(null);
 
   useEffect(() => {
-    const failed = (e: unknown) => setNote({ text: String(e), warn: true });
+    const failed = (e: unknown) => setNote({ text: String(e), tone: 'warn' });
     session.getActions().then(setGroups, failed);
     session.getModes().then(setModes, failed);
   }, []);
   useEffect(() => setNote(null), [selected, layer]);
 
-  const first = selected[0];
-  const current = first === undefined ? null : profile.keys[layer]![first]!;
-  const settable = (m: number) => m === 0 || !!modes?.modes.some((spec) => spec.mode === m);
+  const records = selected.map((k) => profile.keys[layer]![k]!);
+  const settable = (mode: number) => !!modes?.modes.some((m) => m.mode === mode);
+  const legacy = modes ? selected.filter((k) => !settable(profile.keys[layer]![k]!.mode)) : [];
 
-  // Show the first selected key's mode and values. A plain key leaves the chosen action as it is.
+  // Load the form from the selection when other keys or another layer are shown, not when the profile changes after
+  // an edit. With nothing selected the last choice stays.
   useEffect(() => {
-    const key: KeyRecord | undefined = first === undefined ? undefined : profile.keys[layer]?.[first];
-    if (!key) return;
-    const own = key.mode !== 0 && modes?.modes.some((spec) => spec.mode === key.mode);
-    setMode(own ? key.mode : 0);
-    setSlots((s) => (own ? [key.action, key.action2] : [s[0], null]));
-    setSlot(0);
-    setCount(key.count);
-    setTime(key.time);
-    setJitter(key.jitter);
-    // Only when another key or layer is shown, not when the profile changes after an edit.
+    const keys = selected.map((k) => profile.keys[layer]![k]!).filter((k) => settable(k.mode));
+    if (keys.length) setForm(formOf(keys));
+    setCell(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first, layer, modes]);
+  }, [selected, layer, modes]);
 
-  const spec = modes?.modes.find((m) => m.mode === mode) ?? null;
-  const press = mode === 0;
-  const chosen = slots[slot];
-  const choose = (action: readonly number[] | null) =>
-    setSlots(slot === 0 ? [action, slots[1]] : [slots[0], action]);
+  const spec = form.mode === MIXED ? null : (modes?.modes.find((m) => m.mode === form.mode) ?? null);
+  const cells = spec ? cellLabels(spec) : ['Action'];
+  const active = Math.min(cell, cells.length - 1);
+
+  const choose = (action: Action | null) => {
+    const slots = (active === 0 ? [action, form.slots[1]] : [form.slots[0], action]) as KeysForm['slots'];
+    setForm({ ...form, slots });
+    if (action) setCell(nextCell(slots, cells.length, active));
+    setPicking(false);
+    setNote(null);
+  };
 
   // Press to pick: the next key pressed on the keyboard chooses what that key sends out of the box.
   const pressed = state.realtime?.triggered ? state.realtime.key : null;
@@ -71,184 +75,231 @@ export function KeysPanel({ state, profile, layer, selected }: Props) {
     const key = profile.keys[0]?.[pressed];
     if (key) choose(key.factory);
     setPicking(false);
-    setNote(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picking, pressed, profile]);
 
-  const labelOf = (action: readonly number[]) =>
-    groups.flatMap((g) => g.actions).find((a) => sameAction(a.action, action))?.label ?? '?';
-  const keysText = `${selected.length} key${selected.length === 1 ? '' : 's'}`;
-  const locked = selected.some((k) => !settable(profile.keys[layer]![k]!.mode));
-  const problem = !spec || press ? null : modeProblem(spec, slots, count, time, modes!);
+  // Actions outside the catalog (as stored in an older profile) are named by the keys that have them.
+  const labelOf = (action: Action) =>
+    groups.flatMap((g) => g.actions).find((a) => sameAction(a.action, action))?.label ??
+    records.flatMap((r) => [[r.action, r.label] as const, [r.action2, r.label2] as const]).find(([a]) => sameAction(a, action))?.[1] ??
+    action.join(' ');
 
   const run = async (sent: Promise<void>, done: string) => {
     try {
       await sent;
     } catch (e) {
-      setNote({ text: e instanceof Error ? e.message : String(e), warn: true });
+      setNote({ text: e instanceof Error ? e.message : String(e), tone: 'warn' });
       return;
     }
-    setNote({
-      text:
-        `${done} ${keysText} on ${profile.names[layer]}. ` +
-        (state.phase === 'active' ? 'The keyboard picks it up within a second.' : 'It is sent when you start syncing.'),
-      warn: false,
-    });
+    setNote({ text: `${done} on ${profile.names[layer]}. The keyboard picks it up within a second.`, tone: 'ok' });
   };
+
+  const [first] = form.slots;
+  const n = selected.length;
+  const problem = modes && n ? formProblem(form, spec, modes, n) : null;
+  const editable = n > 0 && !block && !legacy.length;
 
   const apply = () => {
-    if (press) {
-      if (chosen) void run(session.assignAction(layer, selected, chosen), `${labelOf(chosen)} set on`);
-    } else if (spec && slots[0]) {
-      const values = { mode, action: slots[0], action2: spec.action2 ? slots[1] : null, count, time, jitter };
-      void run(session.setKeyMode(layer, selected, values), `${spec.name} set on`);
-    }
+    if (!spec || !isAction(first)) return;
+    if (spec.mode === 0) return void run(session.assignAction(layer, selected, first), `${labelOf(first)} set on ${plural(n)}`);
+    const second = form.slots[1];
+    const values = {
+      mode: spec.mode,
+      action: first,
+      action2: spec.action2 && isAction(second) ? second : null,
+      count: form.count === MIXED ? 0 : form.count,
+      time: form.time === MIXED ? 0 : form.time,
+      jitter: spec.jitter && form.jitter === true,
+    };
+    void run(session.setKeyMode(layer, selected, values), `${spec.name} set on ${plural(n)}`);
   };
 
-  const describe = (key: KeyRecord) => {
-    const own = modes?.modes.find((m) => m.mode === key.mode);
-    if (!own) return `${key.modeName} (sends ${key.label} and ${key.label2}). Only Restore default can change it`;
-    return [
-      `${own.action} ${key.label}`,
-      own.action2 && `${own.action2} ${key.label2}`,
-      own.count && `${own.count} ${key.count}`,
-      own.time && `${own.time} ${key.time} ms`,
-    ]
-      .filter(Boolean)
-      .join(', ');
+  const number = (field: 'count' | 'time', label: string, [min, max]: readonly [number, number], unit?: string) => {
+    const value = form[field];
+    return (
+      <div className="number">
+        <label htmlFor={`${id}-${field}`}>
+          {label} <span className="faint">({min}–{max})</span>
+        </label>
+        <input
+          id={`${id}-${field}`}
+          type="number"
+          min={min}
+          max={max}
+          className={value === MIXED ? 'mixed' : undefined}
+          placeholder={value === MIXED ? 'Mixed' : undefined}
+          value={value === MIXED || Number.isNaN(value) ? '' : value}
+          onChange={(e) => (setForm({ ...form, [field]: e.target.valueAsNumber }), setNote(null))}
+        />
+        <span className="unit">{unit}</span>
+      </div>
+    );
   };
-  const blocked = locked ? 'A selected key has a mode only Restore default can change.' : problem;
-  const shown = note ?? (blocked && selected.length ? { text: blocked, warn: false } : null);
+
+  const mixedModes = [...new Set(records.map((r) => r.modeName))].join(', ');
+  const legacyKey = legacy.length === 1 ? profile.keys[layer]![legacy[0]!]! : null;
 
   return (
     <section className="panel">
-      <h2>Keys</h2>
-      <p className="note">
-        {current && first !== undefined ? (
-          current.mode === 0 ? (
-            <>
-              {KEY_LABELS.get(first)} on {profile.names[layer]} sends <span className="fact">{current.label}</span>
-              {isRemapped(current) ? ` (out of the box: ${labelOf(current.factory)})` : ' (default)'}.
-            </>
-          ) : (
-            <>
-              {KEY_LABELS.get(first)} on {profile.names[layer]} is <span className="fact">{current.modeName}</span>:{' '}
-              {describe(current)}.
-            </>
-          )
-        ) : (
-          'Select keys on the keyboard above, then choose what they send. Shift-click adds to the selection.'
+      <Unavailable block={block}>
+        {legacy.length > 0 && (
+          <div className="notice">
+            <p>
+              {legacyKey ? (
+                <>
+                  <b>
+                    {legacyKey.modeName}, sends {legacyKey.label} and {legacyKey.label2}.
+                  </b>{' '}
+                  Older profiles may have it. The app can show it but not edit it.
+                </>
+              ) : (
+                `${legacy.length} of the selected keys have a mode the app can show but not edit (${[...new Set(legacy.map((k) => profile.keys[layer]![k]!.modeName))].join(', ')}).`
+              )}{' '}
+              Remove mode puts {legacyKey ? 'the key' : 'them'} back to {legacyKey ? 'its' : 'their'} default.
+            </p>
+            <button
+              className="warn"
+              onClick={() => void run(session.restoreKeys(layer, legacy), `Removed the mode from ${plural(legacy.length)}`)}
+            >
+              Remove mode
+            </button>
+          </div>
         )}
-      </p>
-      <div className="field">
-        <label htmlFor={`${id}-mode`}>Key mode</label>
-        <select
-          id={`${id}-mode`}
-          value={mode}
-          onChange={(e) => (setMode(Number(e.target.value)), setSlot(0), setNote(null))}
-        >
-          {modes?.modes.map((m) => (
-            <option key={m.mode} value={m.mode}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      {spec && !press && (
-        <>
-          <div className="row">
-            {([spec.action, spec.action2] as const).map(
-              (name, i) =>
-                name && (
+        {legacy.length < n || !n ? (
+          <fieldset disabled={legacy.length > 0} className="form">
+            <div className="stack">
+              <label htmlFor={`${id}-mode`} className="caption">
+                Mode
+              </label>
+              <select
+                id={`${id}-mode`}
+                className={form.mode === MIXED ? 'mixed' : undefined}
+                value={form.mode === MIXED ? MIXED : form.mode}
+                onChange={(e) => (setForm({ ...form, mode: Number(e.target.value) }), setCell(0), setNote(null))}
+              >
+                {form.mode === MIXED && (
+                  <option value={MIXED} disabled>
+                    Mixed: {mixedModes}
+                  </option>
+                )}
+                {modes?.modes.map((m) => (
+                  <option key={m.mode} value={m.mode}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              {spec && <span className="caption">{MODE_HELP[spec.mode]}</span>}
+            </div>
+
+            <div className="cells">
+              {cells.map((name, i) => {
+                const value = form.slots[i]!;
+                return (
                   <button
                     key={name}
-                    aria-pressed={slot === i}
-                    onClick={() => (setSlot(i as 0 | 1), setPicking(false))}
-                    title="The catalog below and Press a key to pick fill this one"
+                    className={`cell${value === MIXED ? ' mixed' : ''}`}
+                    aria-pressed={active === i}
+                    onClick={() => (setCell(i), setPicking(false))}
                   >
-                    {name}: {slots[i] ? labelOf(slots[i]) : '—'}
+                    <span className="cell-name">
+                      {name}
+                      {active === i && ' · choosing below'}
+                    </span>
+                    <span className="cell-value">{value === MIXED ? 'Mixed' : value ? labelOf(value) : 'not chosen'}</span>
                   </button>
-                ),
+                );
+              })}
+            </div>
+
+            {spec?.count && modes && number('count', spec.count, modes.count)}
+            {spec?.time && modes && number('time', spec.time, modes.time, 'ms')}
+
+            {spec && (
+              <label className={`check${spec.jitter ? '' : ' faint'}`}>
+                <input
+                  type="checkbox"
+                  ref={(el) => {
+                    if (el) el.indeterminate = spec.jitter && form.jitter === MIXED;
+                  }}
+                  checked={spec.jitter && form.jitter === true}
+                  disabled={!spec.jitter}
+                  onChange={(e) => (setForm({ ...form, jitter: e.target.checked }), setNote(null))}
+                />
+                <span>
+                  Random 1–5 ms delay
+                  {!spec.jitter ? ' · not for this mode' : form.jitter === MIXED ? ' · mixed' : ''}
+                </span>
+              </label>
             )}
-          </div>
-          {spec.count && (
-            <div className="field">
-              <label htmlFor={`${id}-count`}>{spec.count}</label>
+
+            <div className="catalog">
+              <div className="catalog-head">
+                <span className="fact">
+                  Choose for <span className="accent">{cells[active]}</span>
+                </span>
+                <button
+                  className="dashed"
+                  aria-pressed={picking}
+                  disabled={state.phase === 'disconnected'}
+                  onClick={() => setPicking(!picking)}
+                >
+                  {picking ? 'Press a key on the keyboard…' : 'Pick by pressing a key'}
+                </button>
+              </div>
               <input
-                id={`${id}-count`}
-                type="number"
-                min={modes!.count[0]}
-                max={modes!.count[1]}
-                value={Number.isNaN(count) ? '' : count}
-                onChange={(e) => (setCount(e.target.valueAsNumber), setNote(null))}
+                type="search"
+                className="search"
+                placeholder="Search actions"
+                aria-label="Search actions"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
+              <div className="chips" role="group" aria-label="Action groups">
+                {groups.map((g) => (
+                  <button
+                    key={g.name}
+                    aria-pressed={!query.trim() && group === g.name}
+                    onClick={() => (setGroup(g.name), setQuery(''))}
+                  >
+                    {g.name}
+                  </button>
+                ))}
+              </div>
+              <div className="action-grid">
+                {shownActions(groups, group, query).map(({ action, label }) => {
+                  const on = isAction(form.slots[active]!) && sameAction(form.slots[active] as Action, action);
+                  return (
+                    <button key={action.join()} aria-pressed={on} onClick={() => choose(on ? null : action)}>
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {query.trim() && !shownActions(groups, group, query).length && <p className="caption">No action matches.</p>}
             </div>
-          )}
-          {spec.time && (
-            <div className="field">
-              <label htmlFor={`${id}-time`}>{spec.time}</label>
-              <input
-                id={`${id}-time`}
-                type="number"
-                min={modes!.time[0]}
-                max={modes!.time[1]}
-                value={Number.isNaN(time) ? '' : time}
-                onChange={(e) => (setTime(e.target.valueAsNumber), setNote(null))}
-              />
-              <output htmlFor={`${id}-time`}>ms</output>
-            </div>
-          )}
-        </>
-      )}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={!!spec?.jitter && jitter}
-          disabled={!spec?.jitter}
-          onChange={(e) => (setJitter(e.target.checked), setNote(null))}
-        />
-        <span className={spec?.jitter ? undefined : 'dim'}>Random 1–5 ms delay{spec?.jitter ? '' : ' (not for this mode)'}</span>
-      </label>
-      <div className="row">
-        <button
-          aria-pressed={picking}
-          disabled={state.phase === 'disconnected'}
-          onClick={() => setPicking(!picking)}
-          title="Choose a key's own action by pressing it on the keyboard"
-        >
-          {picking ? 'Press a key on the keyboard…' : 'Press a key to pick'}
-        </button>
-      </div>
-      {groups.map((group) => (
-        <div key={group.name}>
-          <h3>{group.name}</h3>
-          <div className="chips">
-            {group.actions.map(({ action, label }) => (
-              <button
-                key={label}
-                aria-pressed={chosen !== null && sameAction(chosen, action)}
-                onClick={() => (choose(chosen && sameAction(chosen, action) ? null : action), setPicking(false), setNote(null))}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-      <InspectorFooter result={shown && { text: shown.text, tone: note ? (note.warn ? 'warn' : 'ok') : undefined }}>
-        <button
-          className="primary"
-          disabled={!selected.length || locked || (press ? !chosen : !spec || problem !== null)}
-          onClick={apply}
-        >
-          {press ? (chosen ? `Assign ${labelOf(chosen)}` : 'Assign') : `Apply ${spec?.name ?? ''}`}
-          {selected.length ? ` to ${keysText}` : ''}
+          </fieldset>
+        ) : null}
+      </Unavailable>
+      <InspectorFooter result={note ?? (problem && editable ? { text: problem } : null)}>
+        <button className="primary" disabled={!editable || !modes || problem !== null} onClick={apply}>
+          {n ? `Apply to ${plural(n)}` : 'Apply to selected keys'}
         </button>
         <button
-          disabled={!selected.length}
-          onClick={() => (setMode(0), setSlots([null, null]), void run(session.restoreKeys(layer, selected), 'Restored'))}
+          disabled={!editable || form.mode === 0 || !isAction(first)}
+          title={isAction(first) ? `Remove the mode: the keys send ${labelOf(first)}` : undefined}
+          onClick={() =>
+            isAction(first) &&
+            (setForm({ ...form, mode: 0, slots: [first, null] }),
+            void run(session.assignAction(layer, selected, first), `Plain key ${labelOf(first)} set on ${plural(n)}`))
+          }
         >
-          Restore default
+          Plain key
+        </button>
+        <button
+          disabled={!n || !!block}
+          onClick={() => (setForm(BLANK), void run(session.restoreKeys(layer, selected), `Restored the default of ${plural(n)}`))}
+        >
+          Default
         </button>
       </InspectorFooter>
     </section>

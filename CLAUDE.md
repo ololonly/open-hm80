@@ -63,6 +63,17 @@ Therefore, and not to be weakened for convenience or simpler code:
   the mode tag (`N×<count>` for N Rapid fire); SOCD a numbered pair badge; Calibration the stored status or this
   run's; Screen dimmed keys and the board's screen outlined. `BoardLegend` under it explains the marks. A mouse click
   does not focus a key (with Shift held Chromium would draw the keyboard focus ring). Seen on screen by the user.
+  The inspector's header says under the scope what the selection does now (`inspectorLine` in `describe.ts`, tested);
+  panels have no headings of their own. When the core would refuse every edit (`editBlock` in `status.ts`: not
+  syncing, or an import waits), `Unavailable` (`Inspector.tsx`) puts the reason and, where there is one, "Review
+  pairing" above the panel's controls, which stay in place in a disabled fieldset; footer buttons are disabled too.
+  Keys (`KeysPanel.tsx`, pure logic in `keys.ts`, tested): mode select with a line on what it does, one or two action
+  cells named by the mode (the active one is filled from one catalogue with search and group chips, then the next
+  empty cell becomes active), count/time with their ranges, the jitter checkbox; fields the selected keys disagree on
+  show "Mixed" and must be chosen before Apply; footer Apply, Plain key (assigns the first action as a plain key),
+  Default (`restore_keys`). Modes the app cannot set (Cover, unknown) are shown with "Remove mode", which restores the
+  default. SOCD shows two badged pair slots; on layers 4, 5 and Fn they are dimmed with "Show Layer 1". Seen only in
+  headless Edge with a fake IPC layer, not in the app.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.

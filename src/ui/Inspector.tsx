@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { EditBlock } from './status';
 
 /** The inspector's result line: teal when something was applied, amber when refused, grey for a hint. */
 export interface Result {
@@ -23,4 +24,27 @@ export function InspectorFooter({ result, children }: { result: Result | null; c
   useEffect(() => setResult(text ? { text, tone } : null), [text, tone, setResult]);
   useEffect(() => () => setResult(null), [setResult]);
   return actions && children ? createPortal(children, actions) : null;
+}
+
+/**
+ * Controls the core would refuse right now: the reason in text and, where there is one, the way out above them, the
+ * controls dimmed but in place. Buttons a panel puts in the footer are outside and need disabling there.
+ */
+export function Unavailable({ block, children }: { block: EditBlock | null; children: ReactNode }) {
+  if (!block) return children;
+  return (
+    <>
+      <div className="notice">
+        <p>{block.text}</p>
+        {block.pairing && (
+          <button className="warn" onClick={() => document.getElementById('pairing')?.scrollIntoView({ block: 'start' })}>
+            Review pairing
+          </button>
+        )}
+      </div>
+      <fieldset className="unavailable" disabled>
+        {children}
+      </fieldset>
+    </>
+  );
 }
