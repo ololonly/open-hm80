@@ -8,9 +8,15 @@ export interface Result {
   tone?: 'ok' | 'warn';
 }
 
-export const InspectorContext = createContext<{ actions: HTMLElement | null; setResult: (r: Result | null) => void }>({
+export const InspectorContext = createContext<{
+  actions: HTMLElement | null;
+  setResult: (r: Result | null) => void;
+  /** Leave the workspace for the pairing screen. */
+  reviewPairing: () => void;
+}>({
   actions: null,
   setResult: () => {},
+  reviewPairing: () => {},
 });
 
 /**
@@ -31,13 +37,14 @@ export function InspectorFooter({ result, children }: { result: Result | null; c
  * controls dimmed but in place. Buttons a panel puts in the footer are outside and need disabling there.
  */
 export function Unavailable({ block, children }: { block: EditBlock | null; children: ReactNode }) {
+  const { reviewPairing } = useContext(InspectorContext);
   if (!block) return children;
   return (
     <>
       <div className="notice">
         <p>{block.text}</p>
         {block.pairing && (
-          <button className="warn" onClick={() => document.getElementById('pairing')?.scrollIntoView({ block: 'start' })}>
+          <button className="warn" onClick={reviewPairing}>
             Review pairing
           </button>
         )}

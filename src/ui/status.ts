@@ -120,6 +120,134 @@ export function editBlock(state: Pick<SessionState, 'phase' | 'attention' | 'pen
   }
 }
 
+/** A step of the pairing screen; `blocked` is amber: the app will not go on from here by itself. */
+export interface PairingStep {
+  status: 'done' | 'current' | 'todo' | 'blocked';
+  title: string;
+  detail: string;
+}
+
+export interface PairingView {
+  heading: string;
+  lead: string;
+  /** Keyboard, profile, confirmation. */
+  steps: [PairingStep, PairingStep, PairingStep];
+  /** Why the app asks, in full; null where the steps say it all. */
+  reason: string | null;
+  /** Whether Confirm and sync can be pressed: the cases where `Core::confirm_pairing` may accept it. */
+  confirmable: boolean;
+}
+
+type PairingInput = Pick<
+  SessionState,
+  'phase' | 'busy' | 'error' | 'port' | 'firmware' | 'firmwareKnown' | 'attention' | 'pendingImport' | 'profileStatus' | 'pairedFirmware'
+>;
+
+/** Reasons the user can resolve by confirming a profile. */
+const PAIRABLE: readonly Attention['kind'][] = ['not-paired', 'firmware-changed', 'profile-changed', 'profile-missing', 'profile-corrupt'];
+
+/** What happened, for each reason the app keeps listening. */
+function explain(attention: Attention): string {
+  switch (attention.kind) {
+    case 'not-paired':
+      return 'This keyboard has not been paired with a profile yet.';
+    case 'firmware-changed':
+      return `The keyboard now runs firmware ${formatVersion(attention.current)}. The pairing was confirmed for ${formatVersion(attention.paired)}.`;
+    case 'profile-missing':
+      return 'There is no stored profile. Import one below: the app never falls back to factory defaults.';
+    case 'profile-corrupt':
+      return 'The stored profile file cannot be read. Import a profile below; the unreadable file is kept as a backup.';
+    case 'profile-changed':
+      return 'The stored profile file was changed outside the app since the pairing was confirmed.';
+    case 'broken-firmware':
+      return 'The keyboard runs a firmware build reported as broken (no key presses, no lighting). The app will not pair with it. Install another version with the official HM Driver.';
+    case 'halted':
+      return 'The app stopped answering for this connection (see the notice above). Unplug the keyboard and plug it in again to start over.';
+  }
+}
+
+/**
+ * The pairing screen, or null when the window has nothing to ask. It is there while an import waits, while the app
+ * listens for a reason the user can act on (a halt alone is the banners' business), and on a first connection while
+ * the keyboard is still settling. Confirmable exactly where the pairing panel always allowed it.
+ */
+export function pairingView(state: PairingInput): PairingView | null {
+  const { phase, attention, pendingImport, firmware } = state;
+  const firstRun = state.pairedFirmware === null;
+  const show =
+    pendingImport !== null ||
+    (attention !== null && attention.kind !== 'halted') ||
+    (phase === 'listening' && firstRun && attention === null);
+  if (!show) return null;
+
+  const missing = attention?.kind === 'profile-missing' || attention?.kind === 'profile-corrupt';
+  const confirmable =
+    firmware !== null &&
+    (attention === null
+      ? phase === 'active' && pendingImport !== null
+      : PAIRABLE.includes(attention.kind) && (pendingImport !== null || !missing));
+
+  const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
+  const version = firmware ? formatVersion(firmware) : null;
+  const keyboard: PairingStep =
+    phase === 'disconnected'
+      ? {
+          status: 'todo',
+          title: 'Connect the keyboard',
+          detail: state.busy ? state.error ?? 'Another program holds the port' : 'The app finds it by itself',
+        }
+      : attention?.kind === 'halted'
+        ? { status: 'blocked', title: 'Keyboard stopped', detail: 'Unplug it and plug it in again' }
+        : attention?.kind === 'broken-firmware'
+          ? { status: 'blocked', title: 'Firmware not supported', detail: join(state.port, `firmware ${version} reported broken`) }
+          : firmware === null || (phase === 'listening' && attention === null)
+            ? { status: 'todo', title: 'Keyboard found', detail: join(state.port, 'waiting for a few consistent heartbeats') }
+            : {
+                status: 'done',
+                title: 'Keyboard found',
+                detail: join(state.port, `firmware ${version} ${state.firmwareKnown ? 'verified' : 'not verified'}`),
+              };
+  const profile: PairingStep =
+    pendingImport !== null
+      ? { status: 'done', title: 'Profile imported', detail: pendingImport }
+      : state.profileStatus === 'ok'
+        ? {
+            status: 'done',
+            title: 'Profile stored',
+            detail: attention?.kind === 'profile-changed' ? 'Changed outside the app since the pairing' : "The app's stored profile",
+          }
+        : {
+            status: 'todo',
+            title: 'Import a profile',
+            detail: state.profileStatus === 'corrupt' ? 'The stored file cannot be read' : 'The .hmc file of HM Driver, or a backup',
+          };
+  const confirm: PairingStep = {
+    status: confirmable ? 'current' : 'todo',
+    title: 'Confirm pairing',
+    detail: 'Makes this profile the master copy',
+  };
+  const steps: [PairingStep, PairingStep, PairingStep] = [keyboard, profile, confirm];
+  // The first step left to do is the current one, unless something blocks the way.
+  const next = steps.find((s) => s.status !== 'done');
+  if (next?.status === 'todo') next.status = 'current';
+
+  return {
+    heading: firstRun ? 'Set up your HM80' : 'Confirm the pairing again',
+    lead:
+      phase === 'active'
+        ? 'The keyboard keeps syncing with the stored profile until you confirm or discard the import.'
+        : 'Until you confirm, the app only listens. Nothing is written to the keyboard.',
+    steps,
+    reason:
+      attention === null
+        ? null
+        : pendingImport !== null && missing
+          ? `The imported file ${pendingImport} is waiting for your confirmation below.`
+          : explain(attention),
+    confirmable,
+  };
+}
+
 /** What the layer bar says next to its tabs. `warn` is amber; `active` puts the teal dot in front. */
 export interface LayerNote {
   text: string;

@@ -16,7 +16,7 @@ import { LiveBar } from './LiveBar';
 import { PairingPanel } from './PairingPanel';
 import { ScreenPanel, type ChosenImage } from './ScreenPanel';
 import { SocdPanel } from './SocdPanel';
-import { editBlock, layerNote, uploadPercent, uploadRunning } from './status';
+import { editBlock, layerNote, pairingView, uploadPercent, uploadRunning } from './status';
 
 const PHASE_TEXT = {
   disconnected: 'Not connected',
@@ -35,7 +35,17 @@ export function App() {
   const [section, setSection] = useState<Section>('actuation');
   const [result, setResult] = useState<Result | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
-  const inspector = useMemo(() => ({ actions, setResult }), [actions]);
+  // The pairing screen stands in for the workspace until the user picks a section; Review pairing brings it back.
+  const [browsing, setBrowsing] = useState(false);
+  const reviewPairing = useCallback(() => setBrowsing(false), []);
+  const inspector = useMemo(() => ({ actions, setResult, reviewPairing }), [actions, reviewPairing]);
+  const pairing = pairingView(state);
+  // A new reason to ask shows the pairing screen again.
+  useEffect(() => setBrowsing(false), [state.phase, state.attention?.kind, state.pendingImport]);
+  const chooseSection = (s: Section) => {
+    setSection(s);
+    setBrowsing(true);
+  };
 
   // While the keyboard calibrates or takes a screen image, the window stays on that section (the others are dimmed).
   const calibrating = state.calibrating;
@@ -142,101 +152,106 @@ export function App() {
     <SocdPanel state={state} layer={layer} selected={selectedList} block={block} onShowLayer={chooseLayer} />
   );
 
+  const banners = (
+    <>
+      {stuck && (
+        <div className="banner" role="alert">
+          <strong>The keyboard is asking for a firmware image.</strong> It will not type and reconnects every ten
+          seconds or so until it gets one. This app never sends firmware and has stopped answering. The official HM
+          Driver on Windows (not in a virtual machine) can install it.
+        </div>
+      )}
+      {state.halt === 'identity-changed' && (
+        <div className="banner" role="alert">
+          <strong>Syncing stopped.</strong> A heartbeat reported a different model or firmware version than before.
+          Echoing a wrong version would start a firmware update, so the app went silent. Disconnect and connect again.
+        </div>
+      )}
+    </>
+  );
+
   return (
     <main className="window">
       <Header
         state={state}
         section={section}
-        onSection={setSection}
+        onSection={chooseSection}
         lockedTo={lockedTo}
         lockReason={lockReason}
         onResult={setResult}
       />
 
-      <div className="workspace">
-        <div className="board-col">
-          {stuck && (
-            <div className="banner" role="alert">
-              <strong>The keyboard is asking for a firmware image.</strong> It will not type and reconnects every ten
-              seconds or so until it gets one. This app never sends firmware and has stopped answering. The official HM
-              Driver on Windows (not in a virtual machine) can install it.
+      {pairing && !browsing ? (
+        <PairingPanel state={state} view={pairing} screenLines={screenLines} result={result}>
+          {banners}
+        </PairingPanel>
+      ) : (
+        <div className="workspace">
+          <div className="board-col">
+            {banners}
+            <LayerBar
+              name={layerName}
+              shown={layer}
+              active={keyboardLayer}
+              switches={switches}
+              dimmed={whole ? 'Calibration and Screen apply to the whole keyboard, not to a layer' : null}
+              note={layerNote(state, layer, LAYERS - 1, locked, layerName)}
+              onChoose={chooseLayer}
+            />
+            <KeyboardView
+              section={section}
+              profile={state.profile}
+              layer={layer}
+              selected={selected}
+              realtime={state.realtime}
+              socd={socd}
+              calibration={state.calibration}
+              calibrating={calibrating}
+              screenLines={screenLines}
+              onSelect={onSelect}
+              onHover={section === 'calibration' ? setHovered : undefined}
+            />
+            <div className="selection">
+              <span className="fact">
+                {selectedList.length} key{selectedList.length === 1 ? '' : 's'} selected
+              </span>
+              {selectedList.length > 0 && selectedList.length <= 6 && <span className="dim">{keyNames.join(', ')}</span>}
+              {selectedList.length < 2 && <span className="dim">Shift-click adds keys</span>}
+              <span className="spacer" />
+              <button onClick={() => setSelected(new Set(ALL_KEYS))}>All</button>
+              <button onClick={() => setSelected(new Set(WASD_KEYS))}>WASD</button>
+              <button disabled={!selected.size} onClick={() => setSelected(new Set())}>
+                Clear
+              </button>
             </div>
-          )}
-          {state.halt === 'identity-changed' && (
-            <div className="banner" role="alert">
-              <strong>Syncing stopped.</strong> A heartbeat reported a different model or firmware version than before.
-              Echoing a wrong version would start a firmware update, so the app went silent. Disconnect and connect again.
-            </div>
-          )}
-          <LayerBar
-            name={layerName}
-            shown={layer}
-            active={keyboardLayer}
-            switches={switches}
-            dimmed={whole ? 'Calibration and Screen apply to the whole keyboard, not to a layer' : null}
-            note={layerNote(state, layer, LAYERS - 1, locked, layerName)}
-            onChoose={chooseLayer}
-          />
-          <KeyboardView
-            section={section}
-            profile={state.profile}
-            layer={layer}
-            selected={selected}
-            realtime={state.realtime}
-            socd={socd}
-            calibration={state.calibration}
-            calibrating={calibrating}
-            screenLines={screenLines}
-            onSelect={onSelect}
-            onHover={section === 'calibration' ? setHovered : undefined}
-          />
-          <div className="selection">
-            <span className="fact">
-              {selectedList.length} key{selectedList.length === 1 ? '' : 's'} selected
-            </span>
-            {selectedList.length > 0 && selectedList.length <= 6 && <span className="dim">{keyNames.join(', ')}</span>}
-            {selectedList.length < 2 && <span className="dim">Shift-click adds keys</span>}
-            <span className="spacer" />
-            <button onClick={() => setSelected(new Set(ALL_KEYS))}>All</button>
-            <button onClick={() => setSelected(new Set(WASD_KEYS))}>WASD</button>
-            <button disabled={!selected.size} onClick={() => setSelected(new Set())}>
-              Clear
-            </button>
+            <BoardLegend
+              section={section}
+              profile={state.profile}
+              layer={layer}
+              socd={socd}
+              calibration={state.calibration}
+              calibrating={calibrating}
+            />
+            <LiveBar realtime={state.realtime} profile={state.profile} layer={layer} connected={state.phase !== 'disconnected'} />
           </div>
-          <BoardLegend
-            section={section}
-            profile={state.profile}
-            layer={layer}
-            socd={socd}
-            calibration={state.calibration}
-            calibrating={calibrating}
-          />
-          <LiveBar realtime={state.realtime} profile={state.profile} layer={layer} connected={state.phase !== 'disconnected'} />
-        </div>
 
-        <aside className="inspector" id="inspector" role="tabpanel" aria-label={scope}>
-          <div className="inspector-head">
-            <p className="fact">{scope}</p>
-            {line && <p className="caption">{line}</p>}
-          </div>
-          <InspectorContext.Provider value={inspector}>
-            <div className="inspector-body">
-              {(state.phase === 'listening' || state.pendingImport !== null) && (
-                <div id="pairing">
-                  <PairingPanel state={state} />
-                </div>
-              )}
-              {panel}
+          <aside className="inspector" id="inspector" role="tabpanel" aria-label={scope}>
+            <div className="inspector-head">
+              <p className="fact">{scope}</p>
+              {line && <p className="caption">{line}</p>}
             </div>
-          </InspectorContext.Provider>
-          <div className="inspector-foot">
-            <p role="status" className={`result${result?.tone ? ` ${result.tone}` : ''}`}>
-              {result?.text}
-            </p>
-            <div className="actions" ref={setActions} />
-          </div>
-        </aside>
-      </div>
+            <InspectorContext.Provider value={inspector}>
+              <div className="inspector-body">{panel}</div>
+            </InspectorContext.Provider>
+            <div className="inspector-foot">
+              <p role="status" className={`result${result?.tone ? ` ${result.tone}` : ''}`}>
+                {result?.text}
+              </p>
+              <div className="actions" ref={setActions} />
+            </div>
+          </aside>
+        </div>
+      )}
     </main>
   );
 }

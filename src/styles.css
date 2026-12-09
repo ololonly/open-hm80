@@ -272,6 +272,126 @@ button.icon {
   overflow-y: auto;
 }
 
+/* The pairing screen takes the place of the keyboard column and the inspector while the app needs the user. */
+.pairing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  min-height: 0;
+  padding: var(--space-6) 48px;
+  overflow-y: auto;
+}
+
+.pairing > .banner,
+.pairing > .steps,
+.pairing-card {
+  width: min(900px, 100%);
+}
+
+.pairing-head {
+  text-align: center;
+}
+
+.pairing-head h1 {
+  margin: 0 0 6px;
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 600;
+}
+
+.pairing-head p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--inspector);
+}
+
+.step[aria-current='step'] {
+  box-shadow: inset 0 0 0 2px var(--select);
+}
+
+.step-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--off-bg);
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.step.done .step-mark {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.step.current .step-mark {
+  background: var(--select);
+  color: #fff;
+}
+
+.step.blocked .step-mark {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.step.blocked .caption {
+  color: var(--warn-text);
+}
+
+.pairing-board {
+  width: min(652px, 100%);
+}
+
+.pairing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--space-5) var(--space-6);
+  border-radius: 12px;
+  background: var(--inspector);
+}
+
+.pairing-card .notice,
+.pairing-card .consent,
+.pairing-card .row {
+  margin: 0;
+}
+
+.pairing-facts {
+  display: flex;
+  gap: 32px;
+}
+
+.pairing-facts .notice {
+  flex: 1;
+}
+
+.pairing-card .row button {
+  height: 40px;
+}
+
 /* The layer bar: a segmented control and what a click does. */
 .layer-bar {
   display: flex;

@@ -91,6 +91,7 @@ export function Header({ state, section, onSection, lockedTo, lockReason, onResu
         </button>
         <input
           ref={fileInput}
+          id="import-file"
           type="file"
           accept=".hmc"
           hidden
