@@ -6,7 +6,7 @@ import { LAYERS } from './constants';
 import { formatVersion } from './format';
 import { Header, WHOLE_KEYBOARD, type Section } from './Header';
 import { InspectorContext, type Result } from './Inspector';
-import { KeyboardView } from './KeyboardView';
+import { BoardLegend, KeyboardView } from './KeyboardView';
 import { KeysPanel } from './KeysPanel';
 import { LayerBar } from './LayerBar';
 import { KEYS, KEY_LABELS, WASD_KEYS } from './layout';
@@ -89,6 +89,8 @@ export function App() {
     [state.phase, state.firmware],
   );
 
+  const socd = state.socd?.[layer] ?? null;
+
   const stuck =
     state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
 
@@ -151,12 +153,13 @@ export function App() {
             onChoose={chooseLayer}
           />
           <KeyboardView
+            section={section}
             profile={state.profile}
             layer={layer}
             selected={selected}
             realtime={state.realtime}
-            socd={state.socd?.[layer] ?? null}
-            calibration={section === 'calibration' && state.profile ? state.calibration : null}
+            socd={socd}
+            calibration={state.calibration}
             calibrating={calibrating}
             screenLines={screenLines}
             onSelect={onSelect}
@@ -166,6 +169,7 @@ export function App() {
               {selectedList.length} key{selectedList.length === 1 ? '' : 's'} selected
             </span>
             {selectedList.length > 0 && selectedList.length <= 6 && <span className="dim">{keyNames.join(', ')}</span>}
+            {selectedList.length < 2 && <span className="dim">Shift-click adds keys</span>}
             <span className="spacer" />
             <button onClick={() => setSelected(new Set(ALL_KEYS))}>All</button>
             <button onClick={() => setSelected(new Set(WASD_KEYS))}>WASD</button>
@@ -173,11 +177,14 @@ export function App() {
               Clear
             </button>
           </div>
-          <p className="caption">
-            {state.profile
-              ? 'Numbers show where each key actuates on this layer, in millimetres. A dot marks a key that sends something else than out of the box. Shift-click adds to the selection.'
-              : 'Import a profile to see and edit per-key settings.'}
-          </p>
+          <BoardLegend
+            section={section}
+            profile={state.profile}
+            layer={layer}
+            socd={socd}
+            calibration={state.calibration}
+            calibrating={calibrating}
+          />
           <LiveBar realtime={state.realtime} profile={state.profile} layer={layer} connected={state.phase !== 'disconnected'} />
         </div>
 

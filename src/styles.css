@@ -350,6 +350,74 @@ button.icon {
   font-size: 13px;
 }
 
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--select);
+}
+
+.legend-tag {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--chip);
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.legend-badge {
+  min-width: 16px;
+  height: 16px;
+  border-radius: 99px;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.heat-scale {
+  width: 120px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.swatch {
+  width: 22px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: var(--cap-alpha);
+}
+
+.swatch.cal-ok {
+  box-shadow: inset 0 -3px 0 var(--live);
+}
+
+.swatch.cal-never {
+  opacity: 0.55;
+  outline: 1.5px dashed var(--text);
+}
+
+.swatch.cal-measured {
+  background: #2f6fe0;
+}
+
+.swatch.cal-waiting {
+  opacity: 0.6;
+}
+
 /* The live travel of the key that moved last. */
 .live-bar {
   display: flex;
@@ -357,6 +425,8 @@ button.icon {
   align-items: center;
   gap: var(--space-4);
   min-height: 48px;
+  /* Pinned to the bottom of the column, so the legend above never moves it. */
+  margin-top: auto;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   background: var(--panel-live);
@@ -599,38 +669,134 @@ button.icon {
   font-weight: 400;
 }
 
-.key.cal-ok .key-cap {
-  fill: #7fc99a;
+/* Actuation: keys off the layer's usual depth take the heat colour (set inline); shallow ones need light text. */
+.key.heat .key-cap {
+  stroke: rgb(0 0 0 / 0.25);
+}
+
+.key.heat .key-label,
+.key.heat .key-value {
+  fill: #0f1b33;
+}
+
+.key.heat.light .key-label,
+.key.heat.light .key-value {
+  fill: #fff;
+  opacity: 1;
+}
+
+.key-label.small {
+  font-size: 10px;
+}
+
+/* Keys: the key mode's tag, bottom left. */
+.key-tag {
+  pointer-events: none;
+}
+
+.key-tag rect {
+  fill: rgb(0 0 0 / 0.14);
+}
+
+.key-tag text {
+  fill: var(--ink);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.key-dark .key-tag text,
+.key-accent .key-tag text {
+  fill: #fbf6e6;
+}
+
+/* SOCD pairs and calibration errors: a badge with a digit or "!", never colour alone. */
+.key-badge {
+  pointer-events: none;
+}
+
+.key-badge text {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.key-badge.pair1 circle,
+.legend-badge.pair1 {
+  fill: var(--select);
+  background: var(--select);
+}
+
+.key-badge.pair1 text,
+.legend-badge.pair1 {
+  fill: #fff;
+  color: #fff;
+}
+
+.key-badge.pair2 circle,
+.legend-badge.pair2 {
+  fill: var(--warn);
+  background: var(--warn);
+}
+
+.key-badge.pair2 text,
+.legend-badge.pair2 {
+  fill: #1b1f26;
+  color: #1b1f26;
+}
+
+.key-badge.error circle,
+.legend-badge.error {
+  fill: #7a1a0c;
+  background: #7a1a0c;
+}
+
+.key-badge.error text,
+.legend-badge.error {
+  fill: #fff;
+  color: #fff;
+}
+
+/* Calibration: a teal bar under a calibrated key, red with "!" for an error, pale and dashed if never calibrated;
+   while calibrating, blue for measured in this run and pale for the rest. */
+.key-bar {
+  fill: var(--live);
+  pointer-events: none;
 }
 
 .key.cal-failed .key-cap {
-  fill: #e2796b;
+  fill: #ff8a78;
+}
+
+.key.cal-failed .key-label {
+  fill: #3a0d06;
 }
 
 .key.cal-never .key-cap {
-  fill: #e8c870;
+  opacity: 0.55;
+  stroke: var(--ink);
+  stroke-dasharray: 4 3;
 }
 
 .key.cal-measured .key-cap {
-  fill: #6f9ff2;
+  fill: #2f6fe0;
 }
 
-.key.cal-unknown .key-cap,
+.key.cal-measured .key-label {
+  fill: #fff;
+}
+
 .key.cal-waiting .key-cap,
-.key.cal-none .key-cap {
-  fill: var(--cap-dark);
-  fill-opacity: 0.45;
+.key.cal-never .key-label {
+  opacity: 0.6;
 }
 
-.key.cal-ok .key-label,
-.key.cal-ok .key-value,
-.key.cal-failed .key-label,
-.key.cal-failed .key-value,
-.key.cal-never .key-label,
-.key.cal-never .key-value,
-.key.cal-measured .key-label,
-.key.cal-measured .key-value {
-  fill: var(--ink);
+/* Screen: the keys step back and the board's own screen is outlined. */
+.key.faded {
+  opacity: 0.35;
+}
+
+.board-screen.outlined {
+  stroke: var(--select);
+  stroke-width: 3;
 }
 
 .key-ring {
