@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionState } from '../src/session/session';
-import { calibrationLost, headerStatus, layerNote, pairingView } from '../src/ui/status';
+import { calibrationLost, headerStatus, layerNote, pairingView, updateBlock, updateLine } from '../src/ui/status';
 
 const base = {
   phase: 'active',
@@ -163,5 +163,31 @@ describe('pairingView', () => {
     expect(halted?.steps[0].status).toBe('blocked');
     expect(halted?.confirmable).toBe(false);
     expect(view({ phase: 'listening', attention: null, pendingImport: 'a.hmc' })?.confirmable).toBe(false); // settling
+  });
+});
+
+describe('updates', () => {
+  it('says where a check or an install stands', () => {
+    expect(updateLine({ kind: 'idle' })).toBeNull();
+    expect(updateLine({ kind: 'checking' })).toEqual({ text: 'Checking for updates…' });
+    expect(updateLine({ kind: 'up-to-date', version: '0.8.0' })).toEqual({ text: 'Up to date (0.8.0).', tone: 'ok' });
+    expect(updateLine({ kind: 'available', version: '0.9.0' })?.text).toBe('open-hm80 0.9.0 is available.');
+    expect(updateLine({ kind: 'downloading', version: '0.9.0', received: 512, total: 2048 })?.text).toBe(
+      'Downloading open-hm80 0.9.0… 25%',
+    );
+    expect(updateLine({ kind: 'downloading', version: '0.9.0', received: 3 * 1048576, total: null })?.text).toBe(
+      'Downloading open-hm80 0.9.0… 3.0 MB',
+    );
+    expect(updateLine({ kind: 'failed', error: 'offline' })).toEqual({ text: 'offline', tone: 'warn' });
+  });
+
+  it('waits for an import, calibration and a screen upload', () => {
+    const idle = { pendingImport: null, calibrating: false, screenUpload: null };
+    expect(updateBlock(idle)).toBeNull();
+    expect(updateBlock({ ...idle, pendingImport: 'a.hmc' })).toMatch(/imported profile/);
+    expect(updateBlock({ ...idle, calibrating: true })).toMatch(/Stop calibration/);
+    const upload = { state: 'sending', sent: 1, total: 2, idleSecs: 0, error: null } as const;
+    expect(updateBlock({ ...idle, screenUpload: upload })).toMatch(/screen upload/);
+    expect(updateBlock({ ...idle, screenUpload: { ...upload, state: 'done' } })).toBeNull();
   });
 });

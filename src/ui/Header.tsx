@@ -3,7 +3,7 @@ import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
 import { formatVersion } from './format';
 import type { Result } from './Inspector';
-import { headerStatus } from './status';
+import { headerStatus, UPDATE_EFFECT, updateBlock, updateLine } from './status';
 
 export type Section = 'actuation' | 'keys' | 'socd' | 'lighting' | 'calibration' | 'screen';
 
@@ -111,6 +111,7 @@ export function Header({ state, section, onSection, sections, lockedTo, lockReas
         </button>
         <Details state={state} />
       </div>
+      <UpdateOffer state={state} />
       {sections && (
         <nav className="sections" aria-label="Sections">
           {GROUPS.map(({ caption, tabs }) => (
@@ -152,6 +153,51 @@ function SectionGroup({ caption, children }: { caption: string; children: ReactN
 
 const SOURCE_TEXT = { imported: 'Imported from a .hmc file, waiting for confirmation', stored: "The app's stored profile" } as const;
 
+const ignore = () => {};
+
+/** Progress of a download; without a length from the server, a bar that only says it is busy. */
+function UpdateProgress({ status }: { status: SessionState['update']['status'] }) {
+  if (status.kind === 'installing') return <progress />;
+  if (status.kind !== 'downloading') return null;
+  return status.total ? <progress value={status.received} max={status.total} /> : <progress />;
+}
+
+/** The question "install?" under the status row, and then how the install goes, until the user answers. */
+function UpdateOffer({ state }: { state: SessionState }) {
+  const { status, offer } = state.update;
+  if (!offer || !['available', 'downloading', 'installing', 'failed'].includes(status.kind)) return null;
+  const block = updateBlock(state);
+  const line = updateLine(status);
+  return (
+    <div className={`update-strip${status.kind === 'failed' ? ' warn' : ''}`} role="status">
+      <p>
+        {status.kind === 'available' ? (
+          <>
+            <b>open-hm80 {status.version} is available.</b> {block ?? UPDATE_EFFECT}
+          </>
+        ) : (
+          line?.text
+        )}
+      </p>
+      <UpdateProgress status={status} />
+      {status.kind === 'available' && (
+        <>
+          <button onClick={() => void session.dismissUpdate().catch(ignore)}>Later</button>
+          <button
+            className="primary"
+            disabled={block !== null}
+            title={block ?? undefined}
+            onClick={() => void session.installUpdate().catch(ignore)}
+          >
+            Install and restart
+          </button>
+        </>
+      )}
+      {status.kind === 'failed' && <button onClick={() => void session.dismissUpdate().catch(ignore)}>Close</button>}
+    </div>
+  );
+}
+
 /** The "i" popover: what the keyboard says about itself, where the profile lives, and the app's version. */
 function Details({ state }: { state: SessionState }) {
   const [version, setVersion] = useState<string | null>(null);
@@ -161,9 +207,13 @@ function Details({ state }: { state: SessionState }) {
     session.appVersion().then(setVersion, () => setVersion(null));
   }, []);
 
-  const check = () =>
-    session.checkForUpdates().then(
-      () => setNote('Checking. The answer opens in a dialog.'),
+  const { status, auto } = state.update;
+  const busy = status.kind === 'checking' || status.kind === 'downloading' || status.kind === 'installing';
+  const line = updateLine(status);
+  const block = updateBlock(state);
+  const run = (command: Promise<void>) =>
+    command.then(
+      () => setNote(null),
       (e: unknown) => setNote(e instanceof Error ? e.message : String(e)),
     );
 
@@ -204,9 +254,27 @@ function Details({ state }: { state: SessionState }) {
       <div className="row">
         <span>open-hm80 {version ?? ''}</span>
         <span className="spacer" />
-        <button onClick={() => void check()}>Check for updates</button>
+        <button disabled={busy} onClick={() => void run(session.checkForUpdates())}>
+          Check for updates
+        </button>
       </div>
-      {note && <p className="note">{note}</p>}
+      {line && <p className={`note${line.tone ? ` ${line.tone}` : ''}`}>{line.text}</p>}
+      <UpdateProgress status={status} />
+      {status.kind === 'available' && (
+        <>
+          <p className="note">{block ?? UPDATE_EFFECT}</p>
+          <div className="row">
+            <button className="primary" disabled={block !== null} onClick={() => void run(session.installUpdate())}>
+              Install and restart
+            </button>
+          </div>
+        </>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={auto} onChange={(e) => void run(session.setAutoUpdate(e.target.checked))} />
+        Check for updates automatically
+      </label>
+      {note && <p className="note warn">{note}</p>}
     </div>
   );
 }

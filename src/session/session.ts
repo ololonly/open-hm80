@@ -142,6 +142,22 @@ export interface ScreenImage {
   ext: string;
 }
 
+/** Where checking for or installing an update stands: `Status` in src-tauri/src/update.rs. */
+export type UpdateStatus =
+  | { kind: 'idle' | 'checking' }
+  | { kind: 'up-to-date' | 'available' | 'installing'; version: string }
+  | { kind: 'downloading'; version: string; received: number; total: number | null }
+  | { kind: 'failed'; error: string };
+
+/** The updater's state (`UpdateView`): `offer` asks "install?" in the window; `auto` checks in the background. */
+export interface UpdateView {
+  status: UpdateStatus;
+  offer: boolean;
+  auto: boolean;
+}
+
+const NO_UPDATE: UpdateView = { status: { kind: 'idle' }, offer: false, auto: true };
+
 /** What the Rust core publishes: `Snapshot` in src-tauri/src/snapshot.rs. */
 interface CoreSnapshot {
   phase: 'disconnected' | 'busy' | 'listening' | 'active';
@@ -202,6 +218,8 @@ export interface SessionState extends Omit<CoreSnapshot, 'phase' | 'lighting' | 
   calibration: readonly (CalibrationView | null)[];
   /** A calibration run ended by a disconnect, so the keyboard discarded it; until the next run or connection. */
   calibrationLost: boolean;
+  /** The updater's state; it has its own event, not the core's snapshot. */
+  update: UpdateView;
 }
 
 const OFFLINE: CoreSnapshot = {
@@ -256,6 +274,7 @@ export class Session {
   private calibration: readonly (CalibrationView | null)[] = [];
   private fetchedCalibrationRev = 0;
   private calibrationLost = false;
+  private update = NO_UPDATE;
   private snapshot = this.toState();
 
   constructor() {
@@ -274,6 +293,18 @@ export class Session {
       .then(() => invoke<CoreSnapshot>('get_state'))
       .then((core) => heard || this.publish(core))
       .catch((e: unknown) => this.publish({ ...OFFLINE, error: `The app core is unreachable: ${String(e)}` }));
+    let heardUpdate = false;
+    const setUpdate = (update: UpdateView) => {
+      this.update = update;
+      this.notify();
+    };
+    void listen<UpdateView>('update', (event) => {
+      heardUpdate = true;
+      setUpdate(event.payload);
+    })
+      .then(() => invoke<UpdateView>('get_update'))
+      .then((update) => heardUpdate || setUpdate(update))
+      .catch(() => {});
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -414,9 +445,24 @@ export class Session {
   /** The app's version, from Cargo.toml. */
   appVersion = (): Promise<string> => getVersion();
 
-  /** Check for updates like the tray item does; the core answers with a dialog and keeps all its refusals. */
+  /** Check for updates like the tray item does; the answer arrives in `update`. */
   async checkForUpdates(): Promise<void> {
     await call('check_for_updates');
+  }
+
+  /** Install the update found and restart. The core keeps its refusals (calibrating, uploading, an import waits). */
+  async installUpdate(): Promise<void> {
+    await call('install_update');
+  }
+
+  /** "Later": do not ask about this version again until the user checks by hand. */
+  async dismissUpdate(): Promise<void> {
+    await call('dismiss_update');
+  }
+
+  /** Turn background update checks on or off. @throws Error if the setting could not be saved. */
+  async setAutoUpdate(on: boolean): Promise<void> {
+    await call('set_auto_update', { on });
   }
 
   private publish(core: CoreSnapshot): void {
@@ -468,6 +514,7 @@ export class Session {
       profile: this.profile,
       calibration: this.calibration,
       calibrationLost: this.calibrationLost,
+      update: this.update,
       profileSource: core.pendingImport !== null ? 'imported' : this.profile ? 'stored' : null,
     };
   }

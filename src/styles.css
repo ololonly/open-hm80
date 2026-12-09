@@ -659,6 +659,50 @@ button.icon {
   flex: 1;
 }
 
+/* An update waiting for the user's answer, under the status row, in the colours of a run. */
+.update-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 var(--space-6) var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--select-bg);
+  color: var(--select-text);
+  font-size: 13px;
+}
+
+.update-strip p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.update-strip b {
+  color: var(--text);
+}
+
+.update-strip button {
+  flex: none;
+  height: 32px;
+}
+
+.update-strip progress {
+  flex: none;
+  width: 160px;
+  margin: 0;
+}
+
+.update-strip.warn {
+  background: var(--warn-panel);
+  color: var(--warn-text);
+}
+
+.details progress {
+  margin-top: var(--space-2);
+}
+
 /* The Details popover, under the "i" button. */
 .details {
   position: fixed;
