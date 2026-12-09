@@ -57,7 +57,12 @@ Therefore, and not to be weakened for convenience or simpler code:
   detail from `status.ts`, Import/Export, the Details popover with the app version and `check_for_updates`, which
   reuses `update::check_now`, and the sections in three groups), `LayerBar.tsx`, `LiveBar.tsx`, and the inspector,
   whose panels put their result text and buttons in its fixed footer through `InspectorFooter` (`Inspector.tsx`).
-  Not yet verified on screen.
+  The keyboard drawing (`KeyboardView.tsx`) takes the section and shows what it is about, from pure `keyFace` in
+  `board.ts` (tested): Actuation a heat colour and the mm value on keys off the layer's most common depth (and on
+  selected keys); Keys the action where it is not the key's own, the changed dot, the mode tag (`N×<count>` for N Rapid
+  fire) and a dashed cap for Nothing; SOCD a numbered pair badge; Calibration the stored status or this run's; Screen
+  dimmed keys and the board's screen outlined; Lighting nothing extra. `BoardLegend` under it explains the marks.
+  Not yet verified on screen in the app (only in headless Edge with a fake IPC layer).
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.

@@ -31,7 +31,8 @@ backup…, and an "i" button whose Details list the model, firmware, port, heart
 where the profile lives, the app version and Check for updates. Below it the sections come in three groups: Selected
 keys (Actuation, Keys, SOCD), Layer (Lighting) and Whole keyboard (Calibration, Screen); while calibrating or
 uploading an image the other sections and Import are dimmed. The left column holds the layer bar (a teal dot marks
-the keyboard's layer), the keyboard, the selection and the live travel of the last key pressed; the right one is the
+the keyboard's layer), the keyboard (which shows what the open section is about: actuation depth, assignments and
+key modes, SOCD pairs, calibration status, or the screen, with a legend under it), the selection and the live travel of the last key pressed; the right one is the
 inspector, whose fixed footer keeps a result line (teal applied, amber refused) above the buttons. This layout is not
 yet verified on screen.
 
