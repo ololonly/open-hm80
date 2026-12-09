@@ -15,8 +15,8 @@ a media, navigation, lighting, layer or screen-page function, or nothing; or bac
 edit that would take the last Fn key off one of layers 1-5, since the Fn layer could then no longer be reached.
 The Keys section also sets key modes per layer: Press/Release, Short/Long (tap/hold), N Rapid fire, Rapid fire and
 Light/Heavy. Layer and Fn keys stay plain keys, and a mode cannot send a layer function. Key modes are verified on
-hardware. Press/Release, N Rapid fire and Rapid fire also have a "Random 1–5 ms delay" option (not yet verified
-on hardware). The SOCD section sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
+hardware. Press/Release, N Rapid fire and Rapid fire also have a "Random 1–5 ms delay" option (verified on
+hardware: the flag is kept and cleared). The SOCD section sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
 verified on hardware. The Calibration section shows the calibration table the keyboard sends on every connection (status,
 rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
@@ -36,8 +36,8 @@ key modes, SOCD pairs, calibration status, or the screen, with a legend under it
 inspector: its header says what the selection does now ("Taps send Esc, holding sends Ctrl."), and its fixed footer
 keeps a result line (teal applied, amber refused) above the buttons. In Keys one catalogue (search and group chips)
 fills the active action cell of the chosen mode; keys that disagree show "Mixed" until a value is chosen. While the app
-only listens, the controls stay visible but dimmed, with the reason and "Review pairing". This layout is not yet
-verified on screen.
+only listens, the controls stay visible but dimmed, with the reason and "Review pairing". This layout is verified
+on screen.
 
 Not ported yet: custom per-key lighting, the reference driver's "Fn layer follows lighting" behaviour. Firmware flashing is
 deliberately out of scope.
