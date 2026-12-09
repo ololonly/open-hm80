@@ -90,8 +90,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   connection is settling. Three steps (keyboard, profile, confirmation; done / current / blocked), a plain board, the
   reason, the facts, the overwrite warning, Confirm and sync (enabled exactly where the old panel offered it, with the
   unverified-firmware tick), Import (the header's file input) and Discard. While it is up the header shows no
-  sections: the workspace is not reachable until the user confirms or discards. Rendered in headless Edge with a fake
-  IPC layer only.
+  sections: the workspace is not reachable until the user confirms or discards. Seen by the user in the app on the
+  keyboard, first connection (no pairing record) and Confirm and sync included.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.
