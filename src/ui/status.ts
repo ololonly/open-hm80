@@ -92,10 +92,9 @@ export function headerStatus(state: SessionState): HeaderStatus {
   }
 }
 
-/** Why settings cannot be changed now, and whether the pairing panel is the way out. */
+/** Why settings cannot be changed now. */
 export interface EditBlock {
   text: string;
-  pairing: boolean;
 }
 
 /**
@@ -103,20 +102,16 @@ export interface EditBlock {
  * Calibration and screen uploads lock the window on their own section, so they are not repeated here.
  */
 export function editBlock(state: Pick<SessionState, 'phase' | 'attention' | 'pendingImport'>): EditBlock | null {
-  if (state.pendingImport !== null) return { text: 'Confirm or discard the imported profile first.', pairing: true };
+  if (state.pendingImport !== null) return { text: 'Confirm or discard the imported profile first.' };
   switch (state.phase) {
     case 'active':
       return null;
     case 'disconnected':
-      return { text: 'Changes need syncing. The keyboard is not connected.', pairing: false };
+      return { text: 'Changes need syncing. The keyboard is not connected.' };
     case 'listening':
       return state.attention
-        ? {
-            text: `Changes need syncing. ${REASON[state.attention.kind]}.`,
-            // Broken firmware and a halt have no way out in the window.
-            pairing: state.attention.kind !== 'halted' && state.attention.kind !== 'broken-firmware',
-          }
-        : { text: 'Changes need syncing. The app is waiting for a few consistent heartbeats.', pairing: false };
+        ? { text: `Changes need syncing. ${REASON[state.attention.kind]}.` }
+        : { text: 'Changes need syncing. The app is waiting for a few consistent heartbeats.' };
   }
 }
 

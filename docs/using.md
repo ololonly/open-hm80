@@ -20,7 +20,7 @@ Otherwise it keeps listening and says why: not paired yet, firmware changed, pro
 profile changed outside the app, broken firmware, or the connection halted after a firmware request or an
 identity change. A missing or unreadable profile is never replaced by factory defaults or a backup: import one.
 Whenever a confirmation is needed (and while an imported profile waits), the same screen comes back with the reason;
-picking a section in the header shows the settings read-only, and Review pairing returns to the screen.
+the sections and the settings are hidden until you confirm or discard.
 
 ## Files
 

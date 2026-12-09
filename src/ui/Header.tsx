@@ -36,6 +36,8 @@ interface Props {
   state: SessionState;
   section: Section;
   onSection: (section: Section) => void;
+  /** False while the pairing screen is up: nothing to browse until the user has confirmed. */
+  sections: boolean;
   /** While calibrating or uploading, the one section that stays open; the rest is dimmed. */
   lockedTo: Section | null;
   lockReason: string;
@@ -43,7 +45,7 @@ interface Props {
 }
 
 /** The window's header: status, profile file buttons, Details, and the sections. */
-export function Header({ state, section, onSection, lockedTo, lockReason, onResult }: Props) {
+export function Header({ state, section, onSection, sections, lockedTo, lockReason, onResult }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const status = headerStatus(state);
 
@@ -109,31 +111,33 @@ export function Header({ state, section, onSection, lockedTo, lockReason, onResu
         </button>
         <Details state={state} />
       </div>
-      <nav className="sections" aria-label="Sections">
-        {GROUPS.map(({ caption, tabs }) => (
-          <SectionGroup key={caption} caption={caption}>
-            {tabs.map(([id, label, icon]) => {
-              const off = lockedTo !== null && id !== lockedTo;
-              return (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={section === id}
-                  aria-controls="inspector"
-                  aria-disabled={off || undefined}
-                  title={off ? lockReason : undefined}
-                  onClick={() => off || onSection(id)}
-                >
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d={icon} />
-                  </svg>
-                  {label}
-                </button>
-              );
-            })}
-          </SectionGroup>
-        ))}
-      </nav>
+      {sections && (
+        <nav className="sections" aria-label="Sections">
+          {GROUPS.map(({ caption, tabs }) => (
+            <SectionGroup key={caption} caption={caption}>
+              {tabs.map(([id, label, icon]) => {
+                const off = lockedTo !== null && id !== lockedTo;
+                return (
+                  <button
+                    key={id}
+                    role="tab"
+                    aria-selected={section === id}
+                    aria-controls="inspector"
+                    aria-disabled={off || undefined}
+                    title={off ? lockReason : undefined}
+                    onClick={() => off || onSection(id)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d={icon} />
+                    </svg>
+                    {label}
+                  </button>
+                );
+              })}
+            </SectionGroup>
+          ))}
+        </nav>
+      )}
     </header>
   );
 }

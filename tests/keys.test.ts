@@ -145,14 +145,12 @@ describe('editBlock', () => {
     expect(editBlock({ phase: 'active', attention: null, pendingImport: null })).toBeNull();
     expect(editBlock({ phase: 'active', attention: null, pendingImport: 'a.hmc' })).toEqual({
       text: 'Confirm or discard the imported profile first.',
-      pairing: true,
     });
     expect(editBlock({ phase: 'listening', attention: { kind: 'not-paired' }, pendingImport: null })).toEqual({
       text: 'Changes need syncing. Not paired yet: confirm a profile to start syncing.',
-      pairing: true,
     });
-    expect(editBlock({ phase: 'listening', attention: { kind: 'halted' }, pendingImport: null })?.pairing).toBe(false);
-    expect(editBlock({ phase: 'listening', attention: null, pendingImport: null })?.pairing).toBe(false);
+    expect(editBlock({ phase: 'listening', attention: { kind: 'halted' }, pendingImport: null })?.text).toMatch(/need syncing/);
+    expect(editBlock({ phase: 'listening', attention: null, pendingImport: null })?.text).toMatch(/need syncing/);
     expect(editBlock({ phase: 'disconnected', attention: null, pendingImport: null })?.text).toMatch(/not connected/);
   });
 });

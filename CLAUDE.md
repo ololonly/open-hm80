@@ -89,9 +89,9 @@ Therefore, and not to be weakened for convenience or simpler code:
   the user is needed: an import waits, the app listens for any reason but a halt (the banners cover halts), or a first
   connection is settling. Three steps (keyboard, profile, confirmation; done / current / blocked), a plain board, the
   reason, the facts, the overwrite warning, Confirm and sync (enabled exactly where the old panel offered it, with the
-  unverified-firmware tick), Import (the header's file input) and Discard. Picking a section shows the workspace;
-  `Unavailable`'s Review pairing (through `InspectorContext`) and any new reason bring the screen back. Rendered in
-  headless Edge with a fake IPC layer only, not seen in the app.
+  unverified-firmware tick), Import (the header's file input) and Discard. While it is up the header shows no
+  sections: the workspace is not reachable until the user confirms or discards. Rendered in headless Edge with a fake
+  IPC layer only.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.

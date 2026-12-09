@@ -35,17 +35,9 @@ export function App() {
   const [section, setSection] = useState<Section>('actuation');
   const [result, setResult] = useState<Result | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
-  // The pairing screen stands in for the workspace until the user picks a section; Review pairing brings it back.
-  const [browsing, setBrowsing] = useState(false);
-  const reviewPairing = useCallback(() => setBrowsing(false), []);
-  const inspector = useMemo(() => ({ actions, setResult, reviewPairing }), [actions, reviewPairing]);
+  const inspector = useMemo(() => ({ actions, setResult }), [actions]);
+  // While the user is needed the pairing screen stands in for the workspace and the header has no sections.
   const pairing = pairingView(state);
-  // A new reason to ask shows the pairing screen again.
-  useEffect(() => setBrowsing(false), [state.phase, state.attention?.kind, state.pendingImport]);
-  const chooseSection = (s: Section) => {
-    setSection(s);
-    setBrowsing(true);
-  };
 
   // While the keyboard calibrates or takes a screen image, the window stays on that section (the others are dimmed).
   const calibrating = state.calibrating;
@@ -175,13 +167,14 @@ export function App() {
       <Header
         state={state}
         section={section}
-        onSection={chooseSection}
+        onSection={setSection}
+        sections={!pairing}
         lockedTo={lockedTo}
         lockReason={lockReason}
         onResult={setResult}
       />
 
-      {pairing && !browsing ? (
+      {pairing ? (
         <PairingPanel state={state} view={pairing} screenLines={screenLines} result={result}>
           {banners}
         </PairingPanel>
