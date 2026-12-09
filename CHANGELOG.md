@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0](https://github.com/ololonly/open-hm80/compare/v0.7.0...v0.8.0) (2026-12-09)
+
+
+### Features
+
+* redo the Keys, SOCD, Actuation and Lighting inspectors ([f411b57](https://github.com/ololonly/open-hm80/commit/f411b570980e2a169fbedd757a75c90325db725a))
+* show remaps in every section, mm on every key, pin the live bar ([dbeef97](https://github.com/ololonly/open-hm80/commit/dbeef97639f54f1f616cad833837f5630d165b7a))
+* show what each section is about on the keyboard drawing ([2f6624b](https://github.com/ololonly/open-hm80/commit/2f6624b85e127bccb7ce02a99703131df574b3d4))
+
 ## [0.7.0](https://github.com/ololonly/open-hm80/compare/v0.6.0...v0.7.0) (2026-12-08)
 
 
