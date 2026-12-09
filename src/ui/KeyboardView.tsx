@@ -23,6 +23,8 @@ interface Props {
   calibrating: boolean;
   screenLines: readonly [string, string];
   onSelect: (key: number, additive: boolean) => void;
+  /** Told which key the pointer is over, null when it leaves; only where a section shows the hovered key. */
+  onHover?: (key: number | null) => void;
 }
 
 /**
@@ -30,7 +32,7 @@ interface Props {
  * how far it has travelled (filled from the top); what else it shows depends on the section (see `keyFace`).
  */
 export const KeyboardView = memo(function KeyboardView(props: Props) {
-  const { section, profile, layer, selected, realtime, screenLines, onSelect } = props;
+  const { section, profile, layer, selected, realtime, screenLines, onSelect, onHover } = props;
   const input: BoardInput = { ...props };
   const usual = profile ? usualDepth(profile, layer) : 0;
   const width = BOARD_WIDTH * U + PAD * 2;
@@ -86,6 +88,8 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
               // With Shift held Chromium shows the keyboard focus ring on a clicked key: clicks do not take focus.
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => onSelect(key.index, e.shiftKey || e.ctrlKey || e.metaKey)}
+              onMouseEnter={onHover && (() => onHover(key.index))}
+              onMouseLeave={onHover && (() => onHover(null))}
               onKeyDown={(e) => {
                 if (e.key === ' ' || e.key === 'Enter') {
                   e.preventDefault();
@@ -133,7 +137,7 @@ export const KeyboardView = memo(function KeyboardView(props: Props) {
 const Swatch = ({ className }: { className: string }) => <span className={`swatch ${className}`} aria-hidden="true" />;
 
 /** What the marks on the board mean in a section, under the board. */
-export function BoardLegend(props: Omit<Props, 'realtime' | 'screenLines' | 'onSelect' | 'selected'>) {
+export function BoardLegend(props: Omit<Props, 'realtime' | 'screenLines' | 'onSelect' | 'onHover' | 'selected'>) {
   const { section, profile, layer, calibration, calibrating } = props;
   if (section === 'calibration') {
     if (!calibration.some(Boolean)) {

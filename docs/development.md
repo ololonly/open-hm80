@@ -19,11 +19,16 @@ hardware. Press/Release, N Rapid fire and Rapid fire also have a "Random 1–5 m
 hardware: the flag is kept and cleared). The SOCD section sets two SOCD pairs on each of layers 1-3 (while both keys are held, the last one pressed
 wins), and clicking a layer tab while syncing also switches the keyboard to that layer (not the Fn tab). Both are
 verified on hardware. The Calibration section shows the calibration table the keyboard sends on every connection (status,
-rest and bottom per key; verified on hardware), and can run a calibration: Start, press each key slowly to the
-bottom, then Stop and save. Running calibration is verified on hardware. The Screen section uploads a still image (PNG,
-JPG or BMP) or an animated GIF (up to 120 frames, one delay for all), scaled down to fit 240×135, to the keyboard's
-screen, with a preview, the reference driver's time estimate, a progress bar and Cancel; the keyboard erases its stored
-image first. Screen upload of still images and animated GIFs is verified on hardware.
+rest and bottom per key, for the key under the pointer or else the first one selected; verified on hardware), and can
+run a calibration: Start, press each key slowly to the bottom, then Stop and save, with live counts of keys done,
+failed and untouched. Running calibration is verified on hardware. If the keyboard is unplugged during a run, the
+section says the run was not saved until the next run or connection (the window derives this from the snapshots). The
+Screen section uploads a still image (PNG, JPG or BMP) or an animated GIF (up to 120 frames, one delay for all), scaled
+down to fit 240×135, to the keyboard's screen, with a preview, the reference driver's time estimate, a progress bar
+with the elapsed time and the seconds since the keyboard last asked for data, Cancel upload, and how the upload ended;
+the keyboard erases its stored image first, and closing the window or quitting cancels the upload. Screen upload of
+still images and animated GIFs is verified on hardware; the redone Calibration and Screen panels are not yet verified
+on screen.
 
 The window has a header and two columns. The header shows a status pill (Syncing, Listening only, Not connected,
 Port busy, Calibrating, Uploading image, Wants firmware, Stopped) with a line saying why, Import .hmc… and Export

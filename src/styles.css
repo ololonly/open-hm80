@@ -1305,3 +1305,128 @@ progress {
   width: 100%;
   margin-top: 10px;
 }
+
+/* Calibration and Screen: a group under a divider, a run's instructions, its counts, and placeholders. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: 14px;
+  border-top: 1px solid var(--divider);
+}
+
+/* The upload's progress leads the panel while it runs. */
+.panel > .group:first-child {
+  margin: 0 0 var(--space-4);
+  padding-top: 0;
+  border-top: 0;
+}
+
+progress {
+  accent-color: var(--select);
+}
+
+.group .note,
+.group .row,
+.group progress,
+.slot .note {
+  margin: 0;
+}
+
+.row.between {
+  justify-content: space-between;
+}
+
+.notice.run {
+  background: var(--select-bg);
+  color: var(--select-text);
+}
+
+.notice.run b {
+  color: var(--text);
+}
+
+.notice.error {
+  background: #3a2421;
+  color: #f6c9c0;
+}
+
+.notice.error b {
+  color: #ffb4a8;
+}
+
+.note.ok {
+  color: var(--ok-text);
+}
+
+.tag.error {
+  background: #5a2a24;
+  color: #ffb4a8;
+}
+
+.slot-head .tag {
+  margin-left: 0;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.tile {
+  margin: 0;
+  padding: var(--space-3) 14px;
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tile b {
+  display: block;
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.tile b.done {
+  color: #8fb6ff;
+}
+
+.tile b.failed {
+  color: #ff9d8c;
+}
+
+.placeholder > span {
+  display: block;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--divider);
+}
+
+.slot.file {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--muted);
+}
+
+.file-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.file-name p {
+  margin: 0;
+}
+
+.file-name .fact {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

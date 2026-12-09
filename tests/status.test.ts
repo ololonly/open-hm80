@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionState } from '../src/session/session';
-import { headerStatus, layerNote } from '../src/ui/status';
+import { calibrationLost, headerStatus, layerNote } from '../src/ui/status';
 
 const base = {
   phase: 'active',
@@ -66,5 +66,23 @@ describe('layerNote', () => {
     expect(layerNote(state({ phase: 'listening', activeLayer: null }), 1, 5, false, name)?.text).toBe(
       'Not syncing: tabs only show a layer',
     );
+  });
+});
+
+describe('calibrationLost', () => {
+  const run = { calibrating: true, phase: 'active' };
+  const idle = { calibrating: false, phase: 'active' };
+  const gone = { calibrating: false, phase: 'disconnected' };
+  it('is set when a run ends by a disconnect', () => {
+    expect(calibrationLost(run, gone, false)).toBe(true);
+    expect(calibrationLost(run, { calibrating: false, phase: 'busy' }, false)).toBe(true);
+    expect(calibrationLost(run, idle, false)).toBe(false); // Stop and save
+    expect(calibrationLost(idle, gone, false)).toBe(false); // no run
+  });
+  it('lasts until the next connection or run', () => {
+    expect(calibrationLost(gone, gone, true)).toBe(true);
+    expect(calibrationLost(gone, { calibrating: false, phase: 'listening' }, true)).toBe(false);
+    expect(calibrationLost(idle, run, true)).toBe(false);
+    expect(calibrationLost(idle, idle, true)).toBe(true);
   });
 });

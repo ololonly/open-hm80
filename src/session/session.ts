@@ -3,6 +3,7 @@ import { invoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/cor
 import { listen } from '@tauri-apps/api/event';
 import { LAYERS } from '../ui/constants';
 import type { ActuationValues } from '../ui/format';
+import { calibrationLost } from '../ui/status';
 import { installKeyGuard } from './keyGuard';
 
 export type FirmwareVersion = readonly [number, number, number];
@@ -199,6 +200,8 @@ export interface SessionState extends Omit<CoreSnapshot, 'phase' | 'lighting' | 
   profileSource: 'imported' | 'stored' | null;
   /** Calibration per key index as the keyboard sent it this connection; null where nothing arrived. Read only. */
   calibration: readonly (CalibrationView | null)[];
+  /** A calibration run ended by a disconnect, so the keyboard discarded it; until the next run or connection. */
+  calibrationLost: boolean;
 }
 
 const OFFLINE: CoreSnapshot = {
@@ -252,6 +255,7 @@ export class Session {
   private fetchedRev = -1;
   private calibration: readonly (CalibrationView | null)[] = [];
   private fetchedCalibrationRev = 0;
+  private calibrationLost = false;
   private snapshot = this.toState();
 
   constructor() {
@@ -416,6 +420,7 @@ export class Session {
   }
 
   private publish(core: CoreSnapshot): void {
+    this.calibrationLost = calibrationLost(this.core, core, this.calibrationLost);
     this.core = core;
     // The profile does not ride in the snapshot; fetch it when it changes.
     if (core.profileRev !== this.fetchedRev) {
@@ -462,6 +467,7 @@ export class Session {
       globals: core.globals ? Uint8Array.from(core.globals) : null,
       profile: this.profile,
       calibration: this.calibration,
+      calibrationLost: this.calibrationLost,
       profileSource: core.pendingImport !== null ? 'imported' : this.profile ? 'stored' : null,
     };
   }

@@ -3,7 +3,7 @@ import { session, useSession } from '../session/useSession';
 import { CalibrationPanel } from './CalibrationPanel';
 import { ActuationPanel } from './ActuationPanel';
 import { LAYERS } from './constants';
-import { inspectorLine } from './describe';
+import { calibrationLine, inspectorLine, screenLine } from './describe';
 import { formatVersion } from './format';
 import { Header, WHOLE_KEYBOARD, type Section } from './Header';
 import { InspectorContext, type Result } from './Inspector';
@@ -14,9 +14,9 @@ import { KEYS, KEY_LABELS, WASD_KEYS } from './layout';
 import { LightingPanel } from './LightingPanel';
 import { LiveBar } from './LiveBar';
 import { PairingPanel } from './PairingPanel';
-import { ScreenPanel } from './ScreenPanel';
+import { ScreenPanel, type ChosenImage } from './ScreenPanel';
 import { SocdPanel } from './SocdPanel';
-import { editBlock, layerNote, uploadRunning } from './status';
+import { editBlock, layerNote, uploadPercent, uploadRunning } from './status';
 
 const PHASE_TEXT = {
   disconnected: 'Not connected',
@@ -30,6 +30,8 @@ export function App() {
   const state = useSession();
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [screenImage, setScreenImage] = useState<ChosenImage | null>(null);
   const [section, setSection] = useState<Section>('actuation');
   const [result, setResult] = useState<Result | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -44,6 +46,8 @@ export function App() {
   useEffect(() => {
     if (lockedTo) setSection(lockedTo);
   }, [lockedTo]);
+  // The board reports hovering only on Calibration: forget a key left while another section was open.
+  useEffect(() => setHovered(null), [section]);
 
   // Follow the keyboard when its own layer changes (Fn shortcuts), without fighting the user's choice otherwise.
   const keyboardLayer = state.activeLayer;
@@ -80,20 +84,37 @@ export function App() {
       ? keyNames.join(', ')
       : `${selectedList.length} keys`;
   const whole = WHOLE_KEYBOARD.includes(section);
-  const scope = whole ? 'Whole keyboard' : section === 'lighting' ? layerName(layer) : `${layerName(layer)} · ${keysText}`;
+  // Calibration shows the hovered key, else the first selected one.
+  const calibrationKey = hovered ?? selectedList[0];
+  const scope =
+    section === 'calibration' && calibrationKey !== undefined && !calibrating
+      ? `Whole keyboard · ${KEY_LABELS.get(calibrationKey) ?? `Key ${calibrationKey}`}`
+      : whole
+        ? 'Whole keyboard'
+        : section === 'lighting' ? layerName(layer) : `${layerName(layer)} · ${keysText}`;
 
+  // The board's screen says what the keyboard is busy with, like the mockups.
+  const percent = uploading ? uploadPercent(state.screenUpload!) : 0;
   const screenLines = useMemo(
-    (): [string, string] => [
-      PHASE_TEXT[state.phase],
-      state.firmware ? `firmware ${formatVersion(state.firmware)}` : 'HM80',
-    ],
-    [state.phase, state.firmware],
+    (): [string, string] =>
+      calibrating
+        ? ['Calibrating', 'press keys']
+        : uploading
+          ? ['Uploading', `${percent}%`]
+          : [PHASE_TEXT[state.phase], state.firmware ? `firmware ${formatVersion(state.firmware)}` : 'HM80'],
+    [calibrating, uploading, percent, state.phase, state.firmware],
   );
 
   const socd = state.socd?.[layer] ?? null;
   const block = editBlock(state);
   const records = state.profile ? selectedList.map((k) => state.profile!.keys[layer]![k]!) : [];
-  const line = state.profile ? inspectorLine(section, layer, records, state.liveSettings ? state.lighting[layer] ?? null : null) : '';
+  const line = !state.profile
+    ? ''
+    : section === 'calibration'
+      ? calibrationLine(state)
+      : section === 'screen'
+        ? screenLine(state.screenUpload, screenImage)
+        : inspectorLine(section, layer, records, state.liveSettings ? state.lighting[layer] ?? null : null);
 
   const stuck =
     state.halt === 'firmware-request' || (state.phase === 'disconnected' && state.firmwareRequestSeenAt !== null);
@@ -114,9 +135,9 @@ export function App() {
   ) : section === 'keys' ? (
     <KeysPanel state={state} profile={state.profile} layer={layer} selected={selectedList} block={block} />
   ) : section === 'calibration' ? (
-    <CalibrationPanel state={state} selected={selectedList} />
+    <CalibrationPanel state={state} shown={calibrationKey} block={block} />
   ) : section === 'screen' ? (
-    <ScreenPanel state={state} />
+    <ScreenPanel state={state} image={screenImage} onImage={setScreenImage} block={block} />
   ) : (
     <SocdPanel state={state} layer={layer} selected={selectedList} block={block} onShowLayer={chooseLayer} />
   );
@@ -167,6 +188,7 @@ export function App() {
             calibrating={calibrating}
             screenLines={screenLines}
             onSelect={onSelect}
+            onHover={section === 'calibration' ? setHovered : undefined}
           />
           <div className="selection">
             <span className="fact">
