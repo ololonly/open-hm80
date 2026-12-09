@@ -1,7 +1,10 @@
-import type { KeyRecord } from '../session/session';
+import type { KeyRecord, ScreenUpload, SessionState } from '../session/session';
+import { calibrationCounts } from './board';
 import { BACKLIGHT_EFFECTS, LIGHTBAR_EFFECTS, SOCD_LAYERS } from './constants';
 import { mm } from './format';
 import type { Section } from './Header';
+import { KEYS } from './layout';
+import { uploadPercent } from './status';
 
 /** What one key does now, in words. */
 export function keySentence(k: KeyRecord): string {
@@ -63,4 +66,24 @@ export function inspectorLine(
     default:
       return '';
   }
+}
+
+/** The inspector line on Calibration: this run's counts while it runs, else how much of the table is calibrated. */
+export function calibrationLine(state: Pick<SessionState, 'phase' | 'calibration' | 'calibrating'>): string {
+  if (state.calibrating) {
+    const n = calibrationCounts(state.calibration, true);
+    return `Calibrating: ${n.measured} done, ${n.failed} failed.`;
+  }
+  if (state.phase === 'disconnected') return 'Not connected.';
+  if (!state.calibration.some(Boolean)) return 'Waiting for the keyboard…';
+  const n = calibrationCounts(state.calibration, false);
+  return `${n.ok} of ${KEYS.length} keys calibrated${n.failed ? `, ${n.failed} with an error` : ''}.`;
+}
+
+/** The inspector line on Screen: the upload while it runs, else the image chosen. */
+export function screenLine(upload: ScreenUpload | null, image: { name: string; frames: number } | null): string {
+  if (upload?.state === 'waiting') return 'Uploading: the keyboard is erasing its stored image.';
+  if (upload?.state === 'sending') return `Uploading ${uploadPercent(upload)}%.`;
+  if (!image) return 'No image chosen.';
+  return `Ready to upload: ${image.name}, ${image.frames > 1 ? `${image.frames} frames` : 'a still image'}.`;
 }

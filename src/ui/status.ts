@@ -24,6 +24,28 @@ const REASON: Record<Attention['kind'], string> = {
 export const uploadRunning = (state: Pick<SessionState, 'screenUpload'>): boolean =>
   state.screenUpload?.state === 'waiting' || state.screenUpload?.state === 'sending';
 
+/** Whole percent of the file sent. */
+export const uploadPercent = (upload: { sent: number; total: number }): number =>
+  upload.total > 0 ? Math.floor((upload.sent * 100) / upload.total) : 0;
+
+interface RunView {
+  calibrating: boolean;
+  /** The core's phase, `busy` included. */
+  phase: string;
+}
+
+/**
+ * Whether a calibration run was lost: it was on and the keyboard disconnected, which makes the keyboard discard it
+ * (Stop, closing the window and Quit save it instead). The snapshot does not say so; the window derives it from
+ * two snapshots in a row. Cleared by the next run or the next connection.
+ */
+export function calibrationLost(prev: RunView, next: RunView, lost: boolean): boolean {
+  const offline = (phase: string) => phase === 'disconnected' || phase === 'busy';
+  if (next.calibrating) return false;
+  if (prev.calibrating) return offline(next.phase);
+  return lost && !(offline(prev.phase) && !offline(next.phase));
+}
+
 /** The header's status pill and the line next to it, for every state the snapshot can be in. */
 export function headerStatus(state: SessionState): HeaderStatus {
   const firmware = state.firmware
@@ -41,9 +63,11 @@ export function headerStatus(state: SessionState): HeaderStatus {
     return { tone: 'run', pill: 'Calibrating', detail: 'Press each key slowly to the bottom, then Stop and save. Other sections are locked' };
   }
   if (uploadRunning(state)) {
-    const upload = state.screenUpload!;
-    const percent = upload.total > 0 ? Math.floor((upload.sent * 100) / upload.total) : 0;
-    return { tone: 'run', pill: 'Uploading image', detail: `Screen image ${percent}%. Other sections are locked until it ends` };
+    return {
+      tone: 'run',
+      pill: 'Uploading image',
+      detail: `Screen image ${uploadPercent(state.screenUpload!)}%. Other sections are locked until it ends`,
+    };
   }
   switch (state.phase) {
     case 'disconnected':

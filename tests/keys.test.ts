@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { KeyRecord, ModeInfo } from '../src/session/session';
-import { inspectorLine, keySentence } from '../src/ui/describe';
+import type { CalibrationView, KeyRecord, ModeInfo, ScreenUpload } from '../src/session/session';
+import { calibrationLine, inspectorLine, keySentence, screenLine } from '../src/ui/describe';
+import { KEYS } from '../src/ui/layout';
 import { cellLabels, common, formOf, formProblem, MIXED, nextCell, shownActions } from '../src/ui/keys';
 import { editBlock } from '../src/ui/status';
 
@@ -114,6 +115,28 @@ describe('inspector line', () => {
     expect(inspectorLine('lighting', 0, [], Uint8Array.of(0x12, 0, 0, 0, 0))).toBe('Static backlight, light bar static.');
     expect(inspectorLine('lighting', 0, [], null)).toMatch(/while it syncs/);
     expect(inspectorLine('screen', 0, [], null)).toBe('');
+  });
+
+  it('says where calibration and the screen stand', () => {
+    const cal = (status: number, measured = false): CalibrationView => ({ status, rest: 1800, bottom: 2000, measured });
+    const table: (CalibrationView | null)[] = [];
+    KEYS.forEach((k, i) => (table[k.index] = i < 2 ? cal(1, true) : i < 12 ? cal(2, true) : cal(2)));
+    const line = (over: Partial<Parameters<typeof calibrationLine>[0]>) =>
+      calibrationLine({ phase: 'active', calibration: table, calibrating: false, ...over });
+    expect(line({ calibrating: true })).toBe('Calibrating: 10 done, 2 failed.');
+    expect(line({})).toBe(`${KEYS.length - 2} of ${KEYS.length} keys calibrated, 2 with an error.`);
+    expect(line({ calibration: table.map((e) => e && cal(2)) })).toBe(`${KEYS.length} of ${KEYS.length} keys calibrated.`);
+    expect(line({ calibration: [] })).toBe('Waiting for the keyboard…');
+    expect(line({ phase: 'disconnected', calibration: [] })).toBe('Not connected.');
+
+    const upload: ScreenUpload = { state: 'sending', sent: 43, total: 100, idleSecs: 0, error: null };
+    const gif = { name: 'cat.gif', frames: 64 };
+    expect(screenLine(null, null)).toBe('No image chosen.');
+    expect(screenLine(null, gif)).toBe('Ready to upload: cat.gif, 64 frames.');
+    expect(screenLine(null, { name: 'a.png', frames: 1 })).toBe('Ready to upload: a.png, a still image.');
+    expect(screenLine(upload, gif)).toBe('Uploading 43%.');
+    expect(screenLine({ ...upload, state: 'waiting' }, gif)).toMatch(/erasing/);
+    expect(screenLine({ ...upload, state: 'done' }, null)).toBe('No image chosen.');
   });
 });
 

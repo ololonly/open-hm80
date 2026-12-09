@@ -9,6 +9,7 @@ import {
   modeProblem,
   screenSizes,
   uploadEstimate,
+  uploadTiming,
 } from '../src/ui/format';
 
 describe('actuationProblem', () => {
@@ -95,5 +96,15 @@ describe('uploadEstimate', () => {
     expect(formatDuration(transfer)).toBe('8 min 38 s');
     expect(formatDuration(45.4)).toBe('45 s');
     expect(formatDuration(120)).toBe('2 min');
+  });
+});
+
+describe('uploadTiming', () => {
+  it('says the elapsed time and when the keyboard last asked', () => {
+    expect(uploadTiming(65, 2)).toBe('Elapsed 1 min 5 s · the keyboard asked for data 2 s ago');
+    expect(uploadTiming(3, 0)).toBe('Elapsed 3 s · the keyboard asked for data just now');
+    expect(uploadTiming(null, 12)).toBe('The keyboard asked for data 12 s ago');
+    expect(uploadTiming(7.4, null)).toBe('Elapsed 7 s');
+    expect(uploadTiming(null, null)).toBe('');
   });
 });

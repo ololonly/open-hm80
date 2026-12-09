@@ -139,3 +139,11 @@ export function formatDuration(secs: number): string {
   const s = Math.max(0, Math.round(secs));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 }
+
+/** The upload's timing line: "Elapsed 1 min 5 s · the keyboard asked for data 2 s ago", each part when known. */
+export function uploadTiming(elapsedSecs: number | null, idleSecs: number | null): string {
+  const parts = [];
+  if (elapsedSecs !== null) parts.push(`Elapsed ${formatDuration(elapsedSecs)}`);
+  if (idleSecs !== null) parts.push(`${parts.length ? 'the' : 'The'} keyboard asked for data ${idleSecs < 1 ? 'just now' : `${formatDuration(idleSecs)} ago`}`);
+  return parts.join(' · ');
+}

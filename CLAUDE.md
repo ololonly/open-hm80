@@ -74,6 +74,16 @@ Therefore, and not to be weakened for convenience or simpler code:
   Default (`restore_keys`). Modes the app cannot set (Cover, unknown) are shown with "Remove mode", which restores the
   default. SOCD shows two badged pair slots; on layers 4, 5 and Fn they are dimmed with "Show Layer 1". Tried by the
   user in the app on the keyboard.
+  Calibration (`CalibrationPanel.tsx`): the hovered key (the board reports hovering only on this section), else the
+  first selected, with its status as a tag, rest and bottom; placeholders until the table arrives; Start in the body.
+  While a run is on: what to do, tiles for done / failed / untouched, failed keys by name, Stop and save in the footer.
+  `calibrationLost` (`status.ts`, tested) derives in `Session` "the run was lost to an unplug" from two snapshots in a
+  row (a run on, then disconnected) and keeps it until the next run or connection. Screen (`ScreenPanel.tsx`): the
+  chosen image lives in `App` so it survives a section switch; file card, preview, what is sent and the estimate, and
+  a progress group (`<progress>`, elapsed time and seconds since the keyboard last asked, `uploadTiming` in `format.ts`)
+  that leads the panel while uploading and stays under the image with how the upload ended. Both use `Unavailable`;
+  the header line comes from `calibrationLine` / `screenLine` (`describe.ts`, tested), and the board's own screen says
+  "Calibrating" or "Uploading N%" during a run. Rendered in headless Edge with a fake IPC layer only.
 - `crates/hm80-core` — the protocol in Rust, no I/O (`PacketReader`, `Profile`, `Host`), tested against vectors
   from the reference Python implementation (`tests/fixtures.json`). It has no factory profile: the factory `.hmc`
   is a test fixture only.

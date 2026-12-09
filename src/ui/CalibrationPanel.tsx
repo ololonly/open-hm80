@@ -1,146 +1,172 @@
 import { useState } from 'react';
 import type { SessionState } from '../session/session';
 import { session } from '../session/useSession';
+import { calibrationCounts } from './board';
 import { calibrationKind, type CalibrationKind } from './format';
-import { InspectorFooter } from './Inspector';
+import { InspectorFooter, Unavailable } from './Inspector';
 import { KEYS, KEY_LABELS } from './layout';
+import type { EditBlock } from './status';
 
 interface Props {
   state: SessionState;
-  selected: readonly number[];
+  /** The key hovered on the board, else the first one selected. */
+  shown: number | undefined;
+  block: EditBlock | null;
 }
 
-const TEXT: Record<CalibrationKind, string> = {
-  ok: 'calibrated',
-  failed: 'failed',
-  never: 'never calibrated',
-  unknown: 'unknown status',
-  none: 'not reported',
-  measured: 'measured in this run',
-  waiting: 'not measured in this run',
+/** A key's stored status in words, and the tag's tone: never by colour alone. */
+const STATUS: Record<CalibrationKind, [string, string]> = {
+  ok: ['Calibrated', 'ok'],
+  failed: ['Calibration error', 'error'],
+  never: ['Never calibrated', ''],
+  unknown: ['Unknown status', ''],
+  none: ['Not reported', ''],
+  measured: ['Measured in this run', 'ok'],
+  waiting: ['Not measured in this run', ''],
 };
 
-const name = (key: number) => KEY_LABELS.get(key) ?? `Key ${key}`;
+const keyName = (key: number) => KEY_LABELS.get(key) ?? `Key ${key}`;
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The keyboard's calibration as far as it has sent it in this connection, and a calibration run: Start (`19 01`),
- * then Stop and save (`19 00`). The board colours the keys by status while this tab is open, and while calibrating
- * by what this run measured.
+ * The keyboard's calibration as it sent it in this connection, and a calibration run: Start (`19 01`), then Stop and
+ * save (`19 00`). The board colours the keys by status, and while calibrating by what this run measured.
  */
-export function CalibrationPanel({ state, selected }: Props) {
+export function CalibrationPanel({ state, shown, block }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const report = (sent: Promise<void>) =>
     void sent.then(
       () => setProblem(null),
       (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)),
     );
+  const result = problem ? { text: problem, tone: 'warn' as const } : null;
   const table = state.calibration;
-  const calibrating = state.calibrating;
-  const reported = table.filter(Boolean).length;
-  const measured = KEYS.filter((k) => table[k.index]?.measured);
-  const failed = measured.filter((k) => table[k.index]?.status !== 2);
-  const counts = { ok: 0, failed: 0, never: 0, unknown: 0, none: 0, measured: 0, waiting: 0 };
-  for (const key of KEYS) counts[calibrationKind(table[key.index])]++;
-  const first = selected[0];
-  const entry = first === undefined ? null : (table[first] ?? null);
 
-  return (
-    <section className="panel">
-      <h2>
-        Calibration
-        {calibrating && <span className="tag live">Calibrating</span>}
-      </h2>
-      <p>
-        Calibration teaches the keyboard where each switch rests and where it bottoms out. It is only needed after
-        changing switches, or if a key triggers too early or too late.
-      </p>
-      <p className="note">
-        Press Start, then press each key you want to calibrate <strong>slowly all the way down</strong>, let it come
-        back up and leave it alone for a second. Keys you do not press keep their old calibration. Stop and save keeps
-        the new values; unplugging the keyboard before that throws them away.
-      </p>
-      <InspectorFooter result={problem ? { text: problem, tone: 'warn' } : null}>
-        {calibrating ? (
+  if (state.calibrating) {
+    const n = calibrationCounts(table, true);
+    const failed = KEYS.filter((k) => calibrationKind(table[k.index], true) === 'failed').map((k) => keyName(k.index));
+    return (
+      <section className="panel">
+        <div className="notice run" role="status">
+          <p>
+            <b>Press each key you want to fix, slowly, all the way down.</b> Let it come back up and leave it alone for a
+            second.
+          </p>
+          <p>Keys turn blue when they are done. Unplugging the keyboard before Stop loses the new values.</p>
+        </div>
+        <div className="tiles">
+          <p className="tile">
+            <b className="done">{n.measured}</b> {n.measured === 1 ? 'key' : 'keys'} done
+          </p>
+          <p className="tile">
+            <b className="failed">{n.failed}</b> {n.failed === 1 ? 'key' : 'keys'} failed
+          </p>
+          <p className="tile">
+            <b>{n.waiting}</b> untouched
+          </p>
+        </div>
+        {failed.length > 0 && (
+          <div className="notice error">
+            <p>
+              <b>{failed.join(', ')} failed.</b> Check that the switch sits firmly, then press it slowly to the bottom
+              again.
+            </p>
+          </div>
+        )}
+        <p className="note">Untouched keys keep their calibration. Other settings are locked until you stop.</p>
+        <p className="note">Closing the window or quitting from the tray stops and saves, like Stop.</p>
+        <InspectorFooter
+          result={
+            result ?? {
+              text: n.measured
+                ? `Stop saves the ${plural(n.measured, 'key', 'keys')} done.${n.failed ? ' Failed keys keep their old calibration.' : ''}`
+                : 'No key is done yet. Stop now and every key keeps its calibration.',
+            }
+          }
+        >
           <button className="primary" onClick={() => report(session.stopCalibration())}>
             Stop and save
           </button>
-        ) : (
-          <button className="primary" disabled={!state.liveSettings} onClick={() => report(session.startCalibration())}>
-            Start calibration
-          </button>
-        )}
-      </InspectorFooter>
-      {!calibrating && !state.liveSettings && (
-        <p className="note">Calibration can only run while the keyboard syncs and has reported its settings.</p>
+        </InspectorFooter>
+      </section>
+    );
+  }
+
+  const reported = table.some(Boolean);
+  const entry = shown === undefined ? null : (table[shown] ?? null);
+  const kind = calibrationKind(entry);
+  const [status, tone] = STATUS[kind];
+
+  return (
+    <section className="panel">
+      {state.calibrationLost && (
+        <div className="notice">
+          <p>
+            <b>Calibration was not saved.</b> The keyboard was unplugged before Stop, so every key keeps its old
+            calibration.
+          </p>
+        </div>
       )}
-      {calibrating && (
-        <p className="note">
-          The keyboard is calibrating. Measured keys turn blue on the board, failed ones red. Other settings are locked
-          until you stop.
-        </p>
+      {!reported ? (
+        <div className="slot placeholder" aria-busy={state.phase !== 'disconnected'}>
+          <span aria-hidden="true" style={{ width: '70%' }} />
+          <span aria-hidden="true" style={{ width: '45%' }} />
+          <span aria-hidden="true" style={{ width: '55%' }} />
+          <p className="note">
+            {state.phase === 'disconnected'
+              ? 'The keyboard sends its calibration table when it connects.'
+              : 'Calibration data arrives a few seconds after the keyboard connects. Keys on the board stay neutral until then.'}
+          </p>
+        </div>
+      ) : shown === undefined ? (
+        <p className="note">Hover or select a key to see where it rests and where it bottoms out.</p>
+      ) : (
+        <div className="slot">
+          <div className="slot-head">
+            <span className="keycap">{keyName(shown)}</span>
+            <span className={`tag${tone ? ` ${tone}` : ''}`}>{status}</span>
+          </div>
+          {entry && (
+            <dl className="facts">
+              <dt>At rest</dt>
+              <dd>
+                {entry.rest} <span className="faint">raw</span>
+              </dd>
+              <dt>Bottomed out</dt>
+              <dd>
+                {entry.bottom} <span className="faint">raw</span>
+              </dd>
+            </dl>
+          )}
+          {kind === 'failed' && (
+            <p className="note warn">Check that the switch sits firmly in its socket, then calibrate this key again.</p>
+          )}
+          {entry?.measured && <p className="note">Measured in the last run of this connection.</p>}
+        </div>
       )}
-      {measured.length > 0 && (
-        <p className="note">
-          {calibrating ? 'Measured in this run' : 'Measured in the last run'}: {measured.length} key(s).
-        </p>
-      )}
-      {failed.length > 0 && (
-        <p className="note warn">
-          Failed: {failed.map((k) => name(k.index)).join(', ')}. Check that the switch is seated, then press the key
-          slowly to the bottom again.
-        </p>
+      {state.calibrationLost && (
+        <p className="note">Closing the window or quitting from the tray is different: it stops and saves, like Stop.</p>
       )}
 
-      {reported === 0 ? (
-        <p>The keyboard has not sent its calibration table in this connection.</p>
-      ) : (
-        <>
-          <h3>Table</h3>
-          <dl className="facts">
-            <dt>Reported</dt>
-            <dd>
-              {reported} of {KEYS.length} keys
-            </dd>
-            <dt>Calibrated</dt>
-            <dd>{counts.ok}</dd>
-            <dt>Failed</dt>
-            <dd>{counts.failed}</dd>
-            <dt>Never calibrated</dt>
-            <dd>{counts.never}</dd>
-            {counts.unknown > 0 && (
-              <>
-                <dt>Unknown status</dt>
-                <dd>{counts.unknown}</dd>
-              </>
-            )}
-          </dl>
-          {first === undefined ? (
-            <p>Select a key to see its values.</p>
-          ) : (
-            <>
-              <h3>{name(first)}</h3>
-              <dl className="facts">
-                <dt>Status</dt>
-                <dd>{TEXT[calibrationKind(entry)]}</dd>
-                {calibrating && (
-                  <>
-                    <dt>This run</dt>
-                    <dd>{TEXT[calibrationKind(entry, true)]}</dd>
-                  </>
-                )}
-                {entry && (
-                  <>
-                    <dt>Rest</dt>
-                    <dd>{entry.rest}</dd>
-                    <dt>Bottom</dt>
-                    <dd>{entry.bottom}</dd>
-                  </>
-                )}
-              </dl>
-            </>
+      <div className="group">
+        <p className="fact">Calibrate keys</p>
+        <Unavailable block={block}>
+          <p className="note">
+            After replacing switches, or when a key triggers too early or too late. You press each key you want to fix
+            slowly to the bottom; untouched keys keep their calibration.
+          </p>
+          <div className="row">
+            <button disabled={!state.liveSettings} onClick={() => report(session.startCalibration())}>
+              Start calibration
+            </button>
+          </div>
+          {!block && !state.liveSettings && (
+            <p className="note">Calibration starts once the keyboard has reported its settings.</p>
           )}
-        </>
-      )}
+        </Unavailable>
+      </div>
+      <InspectorFooter result={result} />
     </section>
   );
 }
