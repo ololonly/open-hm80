@@ -62,7 +62,7 @@ pub enum Status {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateView {
     status: Status,
-    /// Whether to ask "install?" in the window without opening Details.
+    /// Whether the strip under the header shows the status: the "install?" question, or the answer to a tray check.
     offer: bool,
     /// Whether to check in the background.
     auto: bool,
@@ -106,7 +106,10 @@ fn tray_text(status: &Status) -> String {
 }
 
 enum Request {
-    Check,
+    /// `show`: put the answer in the strip, for a check the window's Details did not start.
+    Check {
+        show: bool,
+    },
     Install,
 }
 
@@ -132,9 +135,9 @@ pub fn start(app: &AppHandle, dir: PathBuf) -> std::io::Result<()> {
             };
             wait = PERIOD;
             match request {
-                Some(Request::Check) => check(&app, true),
+                Some(Request::Check { show }) => check(&app, true, show),
                 Some(Request::Install) => install(&app),
-                None if with_state(&app, |s| s.auto) => check(&app, false),
+                None if with_state(&app, |s| s.auto) => check(&app, false, false),
                 None => {}
             }
         }
@@ -147,9 +150,9 @@ pub fn view(app: &AppHandle) -> UpdateView {
     with_state(app, |s| s.view())
 }
 
-/// Check now, because the user asked to.
+/// Check now, because the user asked to in Details, which shows the answer.
 pub fn check_now(app: &AppHandle) {
-    let _ = app.state::<Shared>().requests.send(Request::Check);
+    let _ = app.state::<Shared>().requests.send(Request::Check { show: false });
 }
 
 /// Install the update the window offers, because the user pressed the button.
@@ -168,7 +171,7 @@ pub fn from_tray(app: &AppHandle) {
     if found {
         change(app, |s| s.offer = true);
     } else {
-        check_now(app);
+        let _ = app.state::<Shared>().requests.send(Request::Check { show: true });
     }
 }
 
@@ -211,11 +214,11 @@ fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
         .build()
 }
 
-fn check(app: &AppHandle, manual: bool) {
+fn check(app: &AppHandle, manual: bool, show: bool) {
     if cfg!(debug_assertions) {
         if manual {
             change(app, |s| {
-                s.offer = false;
+                s.offer = show;
                 s.status = Status::Failed { error: "Development builds do not update.".into() };
             });
         }
@@ -223,7 +226,7 @@ fn check(app: &AppHandle, manual: bool) {
     }
     if manual {
         change(app, |s| {
-            s.offer = false;
+            s.offer = show;
             s.status = Status::Checking;
         });
     }
@@ -232,7 +235,7 @@ fn check(app: &AppHandle, manual: bool) {
         Ok(None) => {
             let version = app.package_info().version.to_string();
             change(app, |s| {
-                s.offer = false;
+                s.offer = show;
                 s.status = Status::UpToDate { version };
             });
         }

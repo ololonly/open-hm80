@@ -150,12 +150,13 @@ Therefore, and not to be weakened for convenience or simpler code:
   sees an offer found while it was closed. No native dialogs: Details shows checking / up to date / available /
   downloading with progress / failed, and while `offer` is set a strip under the header (`UpdateOffer` in
   `Header.tsx`) asks "Install and restart" or "Later" (`dismiss_update`; `should_prompt` keeps Later until a check by
-  hand). A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
+  hand). The strip also carries the answer to a check started from the tray. Details hides its diagnostics (heartbeats, firmware requests, paired firmware, the profile note) until "Firmware" is clicked ten times. A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
   (`install_update`) checks again so `relaunch_args` follow the window, and is refused while an import waits, while
   calibrating or uploading (`updateBlock` in `status.ts` says it in the window). "Check for updates automatically" is
   `settings.json` in the data folder (`store::load_auto_update`, missing or unreadable = on). The dialog plugin stays
-  for the Export save dialog and the autostart error. Rendered in headless Edge with a fake IPC layer only; not yet
-  seen in the app.
+  for the Export save dialog and the autostart error. Seen by the user in the app: checks from Details and
+  the tray, the setting, the hidden diagnostics. An offer, a download and an install have not been seen (no newer
+  release yet).
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in

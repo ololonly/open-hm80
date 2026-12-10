@@ -165,7 +165,7 @@ function UpdateProgress({ status }: { status: SessionState['update']['status'] }
 /** The question "install?" under the status row, and then how the install goes, until the user answers. */
 function UpdateOffer({ state }: { state: SessionState }) {
   const { status, offer } = state.update;
-  if (!offer || !['available', 'downloading', 'installing', 'failed'].includes(status.kind)) return null;
+  if (!offer || status.kind === 'idle') return null;
   const block = updateBlock(state);
   const line = updateLine(status);
   return (
@@ -193,7 +193,7 @@ function UpdateOffer({ state }: { state: SessionState }) {
           </button>
         </>
       )}
-      {status.kind === 'failed' && <button onClick={() => void session.dismissUpdate().catch(ignore)}>Close</button>}
+      {(status.kind === 'failed' || status.kind === 'up-to-date') && <button onClick={() => void session.dismissUpdate().catch(ignore)}>Close</button>}
     </div>
   );
 }
@@ -202,6 +202,9 @@ function UpdateOffer({ state }: { state: SessionState }) {
 function Details({ state }: { state: SessionState }) {
   const [version, setVersion] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // Ten clicks on "Firmware" show the diagnostics.
+  const [taps, setTaps] = useState(0);
+  const debug = taps >= 10;
   const connected = state.phase !== 'disconnected';
   useEffect(() => {
     session.appVersion().then(setVersion, () => setVersion(null));
@@ -223,7 +226,7 @@ function Details({ state }: { state: SessionState }) {
       <dl className="facts">
         <dt>Model</dt>
         <dd>{state.model ?? '—'}</dd>
-        <dt>Firmware</dt>
+        <dt onClick={() => setTaps(taps + 1)}>Firmware</dt>
         <dd>
           {state.firmware ? formatVersion(state.firmware) : '—'}
           {state.firmware && (
@@ -234,22 +237,30 @@ function Details({ state }: { state: SessionState }) {
         </dd>
         <dt>Port</dt>
         <dd>{state.port ?? '—'}</dd>
-        <dt>Heartbeats</dt>
-        <dd>{connected ? state.heartbeats : '—'}</dd>
-        <dt>Firmware requests</dt>
-        <dd>{connected ? state.firmwareRequests : '—'}</dd>
-        <dt>Stream realignments</dt>
-        {/* The core does not count them. */}
-        <dd>—</dd>
-        <dt>Paired for firmware</dt>
-        <dd>{state.pairedFirmware ? formatVersion(state.pairedFirmware) : '—'}</dd>
+        {debug && (
+          <>
+            <dt>Heartbeats</dt>
+            <dd>{connected ? state.heartbeats : '—'}</dd>
+            <dt>Firmware requests</dt>
+            <dd>{connected ? state.firmwareRequests : '—'}</dd>
+            <dt>Stream realignments</dt>
+            {/* The core does not count them. */}
+            <dd>—</dd>
+            <dt>Paired for firmware</dt>
+            <dd>{state.pairedFirmware ? formatVersion(state.pairedFirmware) : '—'}</dd>
+          </>
+        )}
       </dl>
-      <h2>Profile</h2>
-      <p className="note">
-        {state.profileSource ? SOURCE_TEXT[state.profileSource] : 'No profile yet'}. The master copy is the file{' '}
-        <code>profile.hmc</code> in <code>%APPDATA%\io.github.ololonly.open-hm80</code>; the last five versions are kept
-        next to it as backups.
-      </p>
+      {debug && (
+        <>
+          <h2>Profile</h2>
+          <p className="note">
+            {state.profileSource ? SOURCE_TEXT[state.profileSource] : 'No profile yet'}. The master copy is the file{' '}
+            <code>profile.hmc</code> in <code>%APPDATA%\io.github.ololonly.open-hm80</code>; the last five versions are kept
+            next to it as backups.
+          </p>
+        </>
+      )}
       <h2>App</h2>
       <div className="row">
         <span>open-hm80 {version ?? ''}</span>
