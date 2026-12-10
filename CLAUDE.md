@@ -102,8 +102,12 @@ Therefore, and not to be weakened for convenience or simpler code:
   holds the profile store (`store.rs`, `%APPDATA%\<identifier>\profile.hmc` + backups), the pairing record
   and the pure `decide()` that alone activates; commands validate everything. Listening is hardware-verified;
   pairing and syncing are not yet. `tray.rs`: the app lives in the tray; the window is created on demand (always
-  on a spawned thread) and destroyed on close, `ExitRequested` without a code is prevented; the tooltip and
-  "open the window when a decision is needed" follow published snapshots. Single instance uses the official
+  on a spawned thread) and destroyed on close, `ExitRequested` without a code is prevented; the tooltip, the
+  tray icon (`Look`: syncing, listening, attention, stopped, offline; PNGs in `src-tauri/icons/tray`, embedded with
+  `include_image!`), the menu's disabled status line (`status_line`, upload progress in 5% steps) and "open the window
+  when a decision is needed" follow published snapshots, each changed on the main thread only when it differs. The
+  app and tray icons are drawn as SVGs next to their PNGs (`src-tauri/icons`) after the mockup; the tray icons and
+  the status line are not yet seen on screen. Single instance uses the official
   plugin; autostart (`--autostart` = no window) uses the `auto-launch` crate directly in `CurrentUser` mode (the
   Tauri plugin writes under HKLM when elevated), both driven from Rust only. Not yet verified on screen.
   Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
