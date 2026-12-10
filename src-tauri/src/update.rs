@@ -64,8 +64,6 @@ pub struct UpdateView {
     status: Status,
     /// Whether the strip under the header shows the status: the "install?" question, or the answer to a tray check.
     offer: bool,
-    /// Whether to check in the background.
-    auto: bool,
 }
 
 #[derive(Debug, Default)]
@@ -93,7 +91,7 @@ impl State {
     }
 
     fn view(&self) -> UpdateView {
-        UpdateView { status: self.status.clone(), offer: self.offer, auto: self.auto }
+        UpdateView { status: self.status.clone(), offer: self.offer }
     }
 }
 
@@ -106,10 +104,7 @@ fn tray_text(status: &Status) -> String {
 }
 
 enum Request {
-    /// `show`: put the answer in the strip, for a check the window's Details did not start.
-    Check {
-        show: bool,
-    },
+    Check,
     Install,
 }
 
@@ -135,9 +130,9 @@ pub fn start(app: &AppHandle, dir: PathBuf) -> std::io::Result<()> {
             };
             wait = PERIOD;
             match request {
-                Some(Request::Check { show }) => check(&app, true, show),
+                Some(Request::Check) => check(&app, true),
                 Some(Request::Install) => install(&app),
-                None if with_state(&app, |s| s.auto) => check(&app, false, false),
+                None if with_state(&app, |s| s.auto) => check(&app, false),
                 None => {}
             }
         }
@@ -148,11 +143,6 @@ pub fn start(app: &AppHandle, dir: PathBuf) -> std::io::Result<()> {
 /// The current state, for a window that just opened.
 pub fn view(app: &AppHandle) -> UpdateView {
     with_state(app, |s| s.view())
-}
-
-/// Check now, because the user asked to in Details, which shows the answer.
-pub fn check_now(app: &AppHandle) {
-    let _ = app.state::<Shared>().requests.send(Request::Check { show: false });
 }
 
 /// Install the update the window offers, because the user pressed the button.
@@ -171,14 +161,19 @@ pub fn from_tray(app: &AppHandle) {
     if found {
         change(app, |s| s.offer = true);
     } else {
-        let _ = app.state::<Shared>().requests.send(Request::Check { show: true });
+        let _ = app.state::<Shared>().requests.send(Request::Check);
     }
+}
+
+/// Whether background checks are on.
+pub fn auto(app: &AppHandle) -> bool {
+    with_state(app, |s| s.auto)
 }
 
 /// Turn background checks on or off, and remember it.
 pub fn set_auto(app: &AppHandle, on: bool) -> Result<(), String> {
     store::save_auto_update(&app.state::<Shared>().dir, on).map_err(|e| format!("Could not save the setting: {e}"))?;
-    change(app, |s| s.auto = on);
+    with_state(app, |s| s.auto = on);
     Ok(())
 }
 
@@ -214,11 +209,12 @@ fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
         .build()
 }
 
-fn check(app: &AppHandle, manual: bool, show: bool) {
+/// `manual`: the user asked from the tray, so the answer goes to the strip in the window.
+fn check(app: &AppHandle, manual: bool) {
     if cfg!(debug_assertions) {
         if manual {
             change(app, |s| {
-                s.offer = show;
+                s.offer = true;
                 s.status = Status::Failed { error: "Development builds do not update.".into() };
             });
         }
@@ -226,7 +222,7 @@ fn check(app: &AppHandle, manual: bool, show: bool) {
     }
     if manual {
         change(app, |s| {
-            s.offer = show;
+            s.offer = true;
             s.status = Status::Checking;
         });
     }
@@ -235,7 +231,7 @@ fn check(app: &AppHandle, manual: bool, show: bool) {
         Ok(None) => {
             let version = app.package_info().version.to_string();
             change(app, |s| {
-                s.offer = show;
+                s.offer = manual;
                 s.status = Status::UpToDate { version };
             });
         }
@@ -332,7 +328,7 @@ mod tests {
 
         state.later();
         assert!(!state.offer);
-        assert_eq!(state.status, Status::Available { version: "0.9.0".into() }, "Details still shows it");
+        assert_eq!(state.status, Status::Available { version: "0.9.0".into() }, "the tray item still leads to it");
         state.found("0.9.0".into(), false);
         assert!(!state.offer, "the next background check does not ask again");
         state.found("0.9.0".into(), true);
@@ -350,7 +346,7 @@ mod tests {
         let view = State { status: Status::UpToDate { version: "0.8.0".into() }, ..State::default() }.view();
         let json = serde_json::to_value(view).expect("serializes");
         assert_eq!(json["status"], serde_json::json!({ "kind": "up-to-date", "version": "0.8.0" }));
-        assert_eq!((json["offer"].clone(), json["auto"].clone()), (false.into(), false.into()));
+        assert_eq!(json["offer"], false);
     }
 
     #[test]

@@ -30,7 +30,7 @@ the sections and the settings are hidden until you confirm or discard.
 - `profile.hmc.1` … `profile.hmc.5`: backups, newest first. One is taken when an import replaces the profile and
   before the first write of each run, not on every edit.
 - `pairing.json`: the confirmed firmware version and the profile's six layer CRCs.
-- `settings.json`: the app's own settings (now only "Check for updates automatically"). Missing or unreadable means
+- `settings.json`: the app's own settings (now only "Automatic updates"). Missing or unreadable means
   the defaults; it has nothing to do with the profile or the pairing.
 
 All of them are written to a temporary file first and then renamed over the old one. If the app stops between
@@ -40,7 +40,7 @@ writing the profile and the pairing, the two no longer match and the app asks ag
 
 The app lives in the system tray and keeps syncing with no window open. Closing the window destroys it
 (its WebView2 processes exit) but not the app. Left-click the tray icon to open the window; the menu has Open,
-Start with Windows, Check for updates… and Quit. Quit ends the app; the keyboard keeps working on the settings it stores. The tooltip
+Start with Windows, Check for updates…, Automatic updates and Quit. Quit ends the app; the keyboard keeps working on the settings it stores. The tooltip
 says what the app does: syncing, listening, needs attention, broken firmware or halted (listening only), port
 busy (close HM Driver), or keyboard not connected. When a decision is needed (not paired, firmware changed, profile
 missing, unreadable or changed outside the app) and no window is open, the app opens it once; it does not reopen
@@ -54,19 +54,19 @@ exits before it touches the port or the files.
 ## Updates
 
 About 30 seconds after it starts and then every 6 hours, the installed app fetches
-`https://github.com/ololonly/open-hm80/releases/latest/download/latest.json`, unless "Check for updates automatically"
-in the window's Details is off (it is on by default). "Check for updates" in Details, or "Check for updates…" in the
-tray menu (which opens the window), checks at once, whatever that setting says. GitHub is the only server the app contacts (that file, and the installer when you choose Install),
+`https://github.com/ololonly/open-hm80/releases/latest/download/latest.json`, unless "Automatic updates"
+in the tray menu is off (it is on by default). "Check for updates…" in the
+tray menu opens the window and checks at once, whatever that setting says. GitHub is the only server the app contacts (that file, and the installer when you choose Install),
 with a plain request that carries no data about you or the keyboard. When a newer
 version is out, the app asks first, in the window, never in a separate dialog: a strip under the header names the
-version and has "Install and restart" and "Later", and Details shows the same. A background check never opens the
+version and has "Install and restart" and "Later". The answer to a check from the tray is shown in the same strip. A background check never opens the
 window by itself: the offer waits until you open it, and the tray item then reads "Update to X.Y.Z…". Install downloads the installer from the GitHub release, checks
 its signature against the public key built into the app, and runs it without questions (a progress bar, no
 administrator rights); the app exits, which closes the keyboard's port, and the installer starts the new version.
 Syncing pauses for those seconds; the keyboard keeps working on the settings it stores. The window shows the download's
 progress and reopens after the update if it was open when you pressed Install. Later is not asked again for the same
-version until the app restarts or you check by hand; Details still shows it. A failed background check (offline, no
-release file yet, a bad signature) changes nothing and says nothing; a check you started shows the error in Details.
+version until the app restarts or you check by hand; the tray item still leads to it. A failed background check (offline, no
+release file yet, a bad signature) changes nothing and says nothing; a check you started shows the error in the strip.
 Installing is refused while an imported profile waits for confirmation, while calibrating and during a screen upload;
 the window says why. Development builds never update. Not yet seen in the installed app.
 
