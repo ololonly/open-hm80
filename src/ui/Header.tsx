@@ -201,7 +201,6 @@ function UpdateOffer({ state }: { state: SessionState }) {
 /** The "i" popover: what the keyboard says about itself, where the profile lives, and the app's version. */
 function Details({ state }: { state: SessionState }) {
   const [version, setVersion] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   // Ten clicks on "Firmware" show the diagnostics.
   const [taps, setTaps] = useState(0);
   const debug = taps >= 10;
@@ -209,16 +208,6 @@ function Details({ state }: { state: SessionState }) {
   useEffect(() => {
     session.appVersion().then(setVersion, () => setVersion(null));
   }, []);
-
-  const { status, auto } = state.update;
-  const busy = status.kind === 'checking' || status.kind === 'downloading' || status.kind === 'installing';
-  const line = updateLine(status);
-  const block = updateBlock(state);
-  const run = (command: Promise<void>) =>
-    command.then(
-      () => setNote(null),
-      (e: unknown) => setNote(e instanceof Error ? e.message : String(e)),
-    );
 
   return (
     <div id="details" className="details" popover="auto" role="dialog" aria-label="Details">
@@ -262,30 +251,7 @@ function Details({ state }: { state: SessionState }) {
         </>
       )}
       <h2>App</h2>
-      <div className="row">
-        <span>open-hm80 {version ?? ''}</span>
-        <span className="spacer" />
-        <button disabled={busy} onClick={() => void run(session.checkForUpdates())}>
-          Check for updates
-        </button>
-      </div>
-      {line && <p className={`note${line.tone ? ` ${line.tone}` : ''}`}>{line.text}</p>}
-      <UpdateProgress status={status} />
-      {status.kind === 'available' && (
-        <>
-          <p className="note">{block ?? UPDATE_EFFECT}</p>
-          <div className="row">
-            <button className="primary" disabled={block !== null} onClick={() => void run(session.installUpdate())}>
-              Install and restart
-            </button>
-          </div>
-        </>
-      )}
-      <label className="check">
-        <input type="checkbox" checked={auto} onChange={(e) => void run(session.setAutoUpdate(e.target.checked))} />
-        Check for updates automatically
-      </label>
-      {note && <p className="note warn">{note}</p>}
+      <p className="note">open-hm80 {version ?? ''}. Updates are checked from the tray menu.</p>
     </div>
   );
 }

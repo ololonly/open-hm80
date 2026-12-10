@@ -58,7 +58,7 @@ fn focus_or_create(app: &AppHandle) -> tauri::Result<()> {
 /// The tray menu's update item, renamed when an update is found.
 struct UpdateItem(MenuItem<tauri::Wry>);
 
-/// Put the icon in the tray with its menu: Open, Start with Windows, Check for updates, Quit.
+/// Put the icon in the tray with its menu: Open, Start with Windows, the updates section, Quit.
 pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let tooltip = tooltip(Phase::default(), None);
     app.manage(Mutex::new(Shown { tooltip, attention: None }));
@@ -71,13 +71,17 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         None::<&str>,
     )?;
     let update = MenuItem::with_id(app, "update", "Check for updates…", true, None::<&str>)?;
+    let auto_update =
+        CheckMenuItem::with_id(app, "auto-update", "Automatic updates", true, crate::update::auto(app), None::<&str>)?;
     app.manage(UpdateItem(update.clone()));
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, "open", "Open", true, None::<&str>)?,
             &autostart,
+            &PredefinedMenuItem::separator(app)?,
             &update,
+            &auto_update,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
@@ -99,6 +103,14 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "update" => {
                 crate::update::from_tray(app);
                 open_window(app);
+            }
+            // The click already flipped the check mark; undo it if the setting could not be saved.
+            "auto-update" => {
+                let on = auto_update.is_checked().unwrap_or(true);
+                if let Err(e) = crate::update::set_auto(app, on) {
+                    let _ = auto_update.set_checked(!on);
+                    app.dialog().message(e).kind(MessageDialogKind::Error).show(|_| {});
+                }
             }
             "quit" => quit(app),
             _ => {}

@@ -149,14 +149,13 @@ export type UpdateStatus =
   | { kind: 'downloading'; version: string; received: number; total: number | null }
   | { kind: 'failed'; error: string };
 
-/** The updater's state (`UpdateView`): `offer` asks "install?" in the window; `auto` checks in the background. */
+/** The updater's state (`UpdateView`): `offer` shows it in the strip under the header. */
 export interface UpdateView {
   status: UpdateStatus;
   offer: boolean;
-  auto: boolean;
 }
 
-const NO_UPDATE: UpdateView = { status: { kind: 'idle' }, offer: false, auto: true };
+const NO_UPDATE: UpdateView = { status: { kind: 'idle' }, offer: false };
 
 /** What the Rust core publishes: `Snapshot` in src-tauri/src/snapshot.rs. */
 interface CoreSnapshot {
@@ -445,11 +444,6 @@ export class Session {
   /** The app's version, from Cargo.toml. */
   appVersion = (): Promise<string> => getVersion();
 
-  /** Check for updates like the tray item does; the answer arrives in `update`. */
-  async checkForUpdates(): Promise<void> {
-    await call('check_for_updates');
-  }
-
   /** Install the update found and restart. The core keeps its refusals (calibrating, uploading, an import waits). */
   async installUpdate(): Promise<void> {
     await call('install_update');
@@ -458,11 +452,6 @@ export class Session {
   /** "Later": do not ask about this version again until the user checks by hand. */
   async dismissUpdate(): Promise<void> {
     await call('dismiss_update');
-  }
-
-  /** Turn background update checks on or off. @throws Error if the setting could not be saved. */
-  async setAutoUpdate(on: boolean): Promise<void> {
-    await call('set_auto_update', { on });
   }
 
   private publish(core: CoreSnapshot): void {

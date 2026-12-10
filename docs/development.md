@@ -33,7 +33,7 @@ on screen.
 The window has a header and two columns. The header shows a status pill (Syncing, Listening only, Not connected,
 Port busy, Calibrating, Uploading image, Wants firmware, Stopped) with a line saying why, Import .hmc… and Export
 backup…, and an "i" button whose Details list the model, firmware, port, heartbeat and firmware-request counters,
-where the profile lives, the app version, Check for updates with its result and "Check for updates automatically". Below it the sections come in three groups: Selected
+where the profile lives, and the app version (update checks live in the tray menu). Below it the sections come in three groups: Selected
 keys (Actuation, Keys, SOCD), Layer (Lighting) and Whole keyboard (Calibration, Screen); while calibrating or
 uploading an image the other sections and Import are dimmed. The left column holds the layer bar (a teal dot marks
 the keyboard's layer), the keyboard (which shows what the open section is about: actuation depth, assignments and

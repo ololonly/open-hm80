@@ -54,7 +54,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   core's snapshots, reads the shown profile as structured data (`get_profile`) and sends commands
   (`src/session/session.ts`). Drawing geometry and display helpers live in `src/ui`. The window shell follows the
   redesign mockups (tokens in `src/styles.css`, dark only, system fonts, no network): `Header.tsx` (status pill and
-  detail from `status.ts`, Import/Export, the Details popover with the app version, `check_for_updates` and the update's state, and the sections in
+  detail from `status.ts`, Import/Export, the Details popover with the app version, and the sections in
   three groups), `LayerBar.tsx`, `LiveBar.tsx`, and the inspector,
   whose panels put their result text and buttons in its fixed footer through `InspectorFooter` (`Inspector.tsx`).
   The keyboard drawing (`KeyboardView.tsx`) takes the section and shows what it is about, from pure `keyFace` in
@@ -145,14 +145,13 @@ Therefore, and not to be weakened for convenience or simpler code:
   keyboard last asked for data; nothing times out by itself. Hardware-verified with BMP and PNG stills and a cancel
   midway, and with animated GIFs (3 frames and 52 frames, and a cancel midway); an unplug during an upload has not
   been tried.
-- Updates (`src-tauri/src/update.rs`): one thread checks and installs; its state (`UpdateView`: status, `offer`,
-  `auto`) reaches the window as the `update` event and `get_update`, not the core snapshot, so a window opened later
-  sees an offer found while it was closed. No native dialogs: Details shows checking / up to date / available /
-  downloading with progress / failed, and while `offer` is set a strip under the header (`UpdateOffer` in
-  `Header.tsx`) asks "Install and restart" or "Later" (`dismiss_update`; `should_prompt` keeps Later until a check by
-  hand). The strip also carries the answer to a check started from the tray. Details hides its diagnostics (heartbeats, firmware requests, paired firmware, the profile note) until "Firmware" is clicked ten times. A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
+- Updates (`src-tauri/src/update.rs`): one thread checks and installs; its state (`UpdateView`: status, `offer`) reaches the window as the `update` event and `get_update`, not the core snapshot, so a window opened later
+  sees an offer found while it was closed. No native dialogs and nothing in Details: updates are started from the tray only ("Check for updates…" and the
+  "Automatic updates" check item), and while `offer` is set a strip under the header (`UpdateOffer` in
+  `Header.tsx`) is the one place that shows checking / up to date / failed / downloading with progress, and asks "Install and restart" or "Later" (`dismiss_update`; `should_prompt` keeps Later until a check by
+  hand). Details hides its diagnostics (heartbeats, firmware requests, paired firmware, the profile note) until "Firmware" is clicked ten times. A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
   (`install_update`) checks again so `relaunch_args` follow the window, and is refused while an import waits, while
-  calibrating or uploading (`updateBlock` in `status.ts` says it in the window). "Check for updates automatically" is
+  calibrating or uploading (`updateBlock` in `status.ts` says it in the window). The automatic check setting is
   `settings.json` in the data folder (`store::load_auto_update`, missing or unreadable = on). The dialog plugin stays
   for the Export save dialog and the autostart error. Seen by the user in the app: checks from Details and
   the tray, the setting, the hidden diagnostics. An offer, a download and an install have not been seen (no newer
