@@ -39,10 +39,14 @@ writing the profile and the pairing, the two no longer match and the app asks ag
 ## Tray
 
 The app lives in the system tray and keeps syncing with no window open. Closing the window destroys it
-(its WebView2 processes exit) but not the app. Left-click the tray icon to open the window; the menu has Open,
-Start with Windows, Check for updates…, Automatic updates and Quit. Quit ends the app; the keyboard keeps working on the settings it stores. The tooltip
-says what the app does: syncing, listening, needs attention, broken firmware or halted (listening only), port
-busy (close HM Driver), or keyboard not connected. When a decision is needed (not paired, firmware changed, profile
+(its WebView2 processes exit) but not the app. Left-click the tray icon to open the window; the menu starts with a greyed-out line
+that says what the app does (for example "Syncing · Layer 1 · fw 2.5.9", "Needs attention · firmware changed",
+"Calibrating", "Uploading 45%" in steps of 5%), then has Open HM80, Start with Windows, Check for updates…, Automatic
+updates and Quit. Quit ends the app; the keyboard keeps working on the settings it stores. The tooltip says the same
+in short: syncing, listening, needs attention, broken firmware or halted (listening only), port busy (close HM
+Driver), or keyboard not connected. The icon carries a badge: teal while syncing, an amber ring while only listening,
+amber "!" when a decision is needed, red "×" when the port is busy, the host halted or the firmware is the broken
+build, and the icon is greyed out with no keyboard. Not yet seen on screen. When a decision is needed (not paired, firmware changed, profile
 missing, unreadable or changed outside the app) and no window is open, the app opens it once; it does not reopen
 it for the same reason after you close it.
 
