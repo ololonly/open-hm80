@@ -10,6 +10,7 @@ use std::time::Duration;
 use auto_launch::{AutoLaunch, AutoLaunchBuilder, WindowsEnableMode};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
@@ -51,7 +52,17 @@ fn focus_or_create(app: &AppHandle) -> tauri::Result<()> {
     // Built here, not from the config alone, so that release builds can switch the browser shortcuts (F5,
     // Ctrl+R/F/P, ...) off while dev builds keep them and the devtools.
     let config = app.config().app.windows[0].clone();
-    WebviewWindowBuilder::from_config(app, &config)?.browser_accelerator_keys(cfg!(debug_assertions)).build()?;
+    // Hidden until the page has loaded: a window created on every tray click must not show a blank frame first.
+    WebviewWindowBuilder::from_config(app, &config)?
+        .browser_accelerator_keys(cfg!(debug_assertions))
+        .visible(false)
+        .on_page_load(|window, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        })
+        .build()?;
     Ok(())
 }
 
