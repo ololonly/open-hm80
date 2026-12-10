@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/ololonly/open-hm80/compare/v0.9.1...v0.10.0) (2026-12-10)
+
+
+### Features
+
+* give the tray an icon per state and a status line in its menu ([0cd39b3](https://github.com/ololonly/open-hm80/commit/0cd39b3591d80bd57a411c02d5012e559aafc40e))
+* move update checks and the automatic updates setting to the tray menu ([664c668](https://github.com/ololonly/open-hm80/commit/664c6684e1f232938ac2150d579d26d62e9ffc86))
+* redraw the app icon as the red Esc cap with the actuation line ([1735ca4](https://github.com/ololonly/open-hm80/commit/1735ca469fea045e40a90dfbc8d2e970810416b0))
+
+
+### Bug Fixes
+
+* paint the window dark before the page loads ([1465ed2](https://github.com/ololonly/open-hm80/commit/1465ed2c98469d5436904874cc0f47dd844dbda0))
+* show the window only when its page has loaded ([8b83b31](https://github.com/ololonly/open-hm80/commit/8b83b31f59382c1de10c92d9213987bbb5e36dca))
+
 ## [0.9.1](https://github.com/ololonly/open-hm80/compare/v0.9.0...v0.9.1) (2026-12-10)
 
 
