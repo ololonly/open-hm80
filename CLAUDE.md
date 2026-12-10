@@ -153,8 +153,9 @@ Therefore, and not to be weakened for convenience or simpler code:
   (`install_update`) checks again so `relaunch_args` follow the window, and is refused while an import waits, while
   calibrating or uploading (`updateBlock` in `status.ts` says it in the window). The automatic check setting is
   `settings.json` in the data folder (`store::load_auto_update`, missing or unreadable = on). The dialog plugin stays
-  for the Export save dialog and the autostart error. Seen by the user in the app: checks from Details and
-  the tray, the setting, the hidden diagnostics. An offer, a download and an install have not been seen (no newer
+  for the Export save dialog and the autostart error. The window is created hidden with the app's background colour
+  and shown when its page has loaded (`tray.rs`), so it never flashes white. Seen by the user in the app: the check
+  and the setting from the tray, the hidden diagnostics, the window opening without a flash. An offer, a download and an install have not been seen (no newer
   release yet).
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
