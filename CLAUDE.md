@@ -150,7 +150,7 @@ Therefore, and not to be weakened for convenience or simpler code:
   sees an offer found while it was closed. No native dialogs: Details shows checking / up to date / available /
   downloading with progress / failed, and while `offer` is set a strip under the header (`UpdateOffer` in
   `Header.tsx`) asks "Install and restart" or "Later" (`dismiss_update`; `should_prompt` keeps Later until a check by
-  hand). A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
+  hand). The strip also carries the answer to a check started from the tray. Details hides its diagnostics (heartbeats, firmware requests, paired firmware, the profile note) until "Firmware" is clicked ten times. A background find never opens the window; the tray item reads "Update to X.Y.Z…" and opens it. Installing
   (`install_update`) checks again so `relaunch_args` follow the window, and is refused while an import waits, while
   calibrating or uploading (`updateBlock` in `status.ts` says it in the window). "Check for updates automatically" is
   `settings.json` in the data folder (`store::load_auto_update`, missing or unreadable = on). The dialog plugin stays
