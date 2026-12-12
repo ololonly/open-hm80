@@ -32,8 +32,11 @@ the sections and the settings are hidden until you confirm or discard.
 - `pairing.json`: the confirmed firmware version and the profile's six layer CRCs.
 - `settings.json`: the app's own settings (now only "Automatic updates"). Missing or unreadable means
   the defaults; it has nothing to do with the profile or the pairing.
+- `log.txt`: a short log to attach to a bug report: the app's version at start, the keyboard connecting
+  (port, firmware), syncing starting, halts, disconnects, a busy port, update failures and internal errors. It never
+  holds the profile. Past 256 KiB it becomes `log.old`, replacing the previous one.
 
-All of them are written to a temporary file first and then renamed over the old one. If the app stops between
+All but the log are written to a temporary file first and then renamed over the old one. If the app stops between
 writing the profile and the pairing, the two no longer match and the app asks again.
 
 ## Tray

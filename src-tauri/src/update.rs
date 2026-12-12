@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Updater, UpdaterExt};
 
 use crate::monitor::lock;
-use crate::{store, tray};
+use crate::{log, store, tray};
 
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const PERIOD: Duration = Duration::from_hours(6);
@@ -235,8 +235,12 @@ fn check(app: &AppHandle, manual: bool) {
                 s.status = Status::UpToDate { version };
             });
         }
-        Err(e) if manual => set_status(app, Status::Failed { error: format!("Could not check for updates: {e}") }),
-        Err(_) => {}
+        Err(e) => {
+            log::line(&format!("update check failed: {e}"));
+            if manual {
+                set_status(app, Status::Failed { error: format!("Could not check for updates: {e}") });
+            }
+        }
     }
 }
 
@@ -262,6 +266,7 @@ fn install(app: &AppHandle) {
         set_status(app, Status::Failed { error: reason.into() });
         return;
     }
+    log::line(&format!("installing update {version}"));
     change(app, |s| {
         s.offer = true;
         s.status = Status::Downloading { version, received: 0, total: None };
@@ -273,7 +278,7 @@ fn install(app: &AppHandle) {
             let version = app.package_info().version.to_string();
             return set_status(app, Status::UpToDate { version });
         }
-        Err(e) => return set_status(app, Status::Failed { error: format!("The update failed: {e}") }),
+        Err(e) => return failed(app, &e),
     };
     let version = &update.version;
     let mut received = 0;
@@ -288,8 +293,13 @@ fn install(app: &AppHandle) {
     let on_downloaded = || set_status(app, Status::Installing { version: version.clone() });
     // Returns only on failure: the plugin verifies the signature, starts the installer and exits the process.
     if let Err(e) = block_on(update.download_and_install(on_chunk, on_downloaded)) {
-        set_status(app, Status::Failed { error: format!("The update failed: {e}") });
+        failed(app, &e);
     }
+}
+
+fn failed(app: &AppHandle, e: &tauri_plugin_updater::Error) {
+    log::line(&format!("update failed: {e}"));
+    set_status(app, Status::Failed { error: format!("The update failed: {e}") });
 }
 
 /// Whether to offer `version`: always when the user asked, otherwise unless they already said "Later" to it.
