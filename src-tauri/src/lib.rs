@@ -5,6 +5,7 @@
 //! profile file loaded, and it and the keyboard's firmware are what the user confirmed when pairing. Otherwise it
 //! keeps listening and says why in [`Snapshot::attention`].
 
+mod log;
 mod monitor;
 mod snapshot;
 mod store;
@@ -332,6 +333,8 @@ pub fn run() {
         .setup(|app| {
             // %APPDATA%\<identifier> on Windows.
             let dir = app.path().app_data_dir()?;
+            log::init(dir.clone());
+            log::line(&format!("open-hm80 {} started", app.package_info().version));
             app.manage(Mutex::new(sync::Core::new(store::Store::new(dir.clone()))));
             // Before the tray, whose menu shows the updater's setting.
             update::start(app.handle(), dir)?;
