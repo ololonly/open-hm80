@@ -101,7 +101,11 @@ Therefore, and not to be weakened for convenience or simpler code:
 - `src-tauri` — the desktop app. The monitor thread runs `serve` with a fresh `Host` per connection; `sync.rs`
   holds the profile store (`store.rs`, `%APPDATA%\<identifier>\profile.hmc` + backups), the pairing record
   and the pure `decide()` that alone activates; commands validate everything. Listening is hardware-verified;
-  pairing and syncing are not yet. `tray.rs`: the app lives in the tray; the window is created on demand (always
+  pairing and syncing are not yet. A panic in the monitor thread is caught per connection (`monitor.rs`): the port is
+  dropped, the core is told it disconnected, the window gets an error and the loop reconnects in listen mode through
+  the same `decide()`; `log.rs` appends connection events, update failures and panics (with location, from a panic
+  hook) to `log.txt` in the data folder, rotated once to `log.old` at 256 KiB. Neither the recovery nor the log has
+  been seen by the user on hardware or on screen. `tray.rs`: the app lives in the tray; the window is created on demand (always
   on a spawned thread) and destroyed on close, `ExitRequested` without a code is prevented; the tooltip, the
   tray icon (`Look`: syncing, listening, attention, stopped, offline; PNGs in `src-tauri/icons/tray`, embedded with
   `include_image!`), the menu's disabled status line (`status_line`, upload progress in 5% steps) and "open the window
