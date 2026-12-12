@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/ololonly/open-hm80/compare/v0.10.0...v0.11.0) (2026-12-12)
+
+
+### Features
+
+* write a small log file to the data folder ([dc5946f](https://github.com/ololonly/open-hm80/commit/dc5946f5270092ff03c81b8f10024bdd9fa93bca))
+
+
+### Bug Fixes
+
+* keep the core thread alive after a panic ([23a9875](https://github.com/ololonly/open-hm80/commit/23a9875a8e5f43e6011f8ab4336f0bc571d7a6c1))
+
 ## [0.10.0](https://github.com/ololonly/open-hm80/compare/v0.9.1...v0.10.0) (2026-12-10)
 
 
