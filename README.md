@@ -52,7 +52,7 @@ The project has no code-signing certificate, so Windows cannot name a publisher.
   commit, not on someone's computer.
 - Updates are signed with a separate key (minisign). The app installs an update only if the signature matches the
   public key built into it. This does not cover the first installer you download by hand.
-- VirusTotal scan of the latest installer: _link to be added_ <!-- TODO: VirusTotal link, update it per release -->
+- Each new release is uploaded to VirusTotal; its release notes link to the scan and give the installer's SHA-256.
 
 ## Careful by design
 
