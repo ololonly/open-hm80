@@ -76,7 +76,7 @@ struct UpdateItem(MenuItem<tauri::Wry>);
 /// The tray menu's first item: a disabled line saying what the app does.
 struct StatusItem(MenuItem<tauri::Wry>);
 
-/// Put the icon in the tray with its menu: the status line, Open HM80, Start with Windows, the updates section,
+/// Put the icon in the tray with its menu: the status line, Open window, Start with Windows, the updates section,
 /// Quit.
 pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let first = Snapshot::default();
@@ -103,7 +103,7 @@ pub fn create(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "open", "Open HM80", true, None::<&str>)?,
+            &MenuItem::with_id(app, "open", "Open window", true, None::<&str>)?,
             &autostart,
             &PredefinedMenuItem::separator(app)?,
             &update,
@@ -225,13 +225,13 @@ pub fn follow(app: &AppHandle, snapshot: &Snapshot) {
 /// The tray tooltip for a connection state.
 fn tooltip(phase: Phase, attention: Option<Attention>) -> &'static str {
     match (phase, attention) {
-        (Phase::Disconnected, _) => "HM80: keyboard not connected",
-        (Phase::Busy, _) => "HM80: port busy, close HM Driver",
-        (Phase::Active, _) => "HM80: syncing",
-        (Phase::Listening, None) => "HM80: listening",
-        (Phase::Listening, Some(Attention::BrokenFirmware)) => "HM80: broken firmware, listening only",
-        (Phase::Listening, Some(Attention::Halted)) => "HM80: halted, listening only",
-        (Phase::Listening, Some(_)) => "HM80: needs attention",
+        (Phase::Disconnected, _) => "open-hm80: keyboard not connected",
+        (Phase::Busy, _) => "open-hm80: port busy, close HM Driver",
+        (Phase::Active, _) => "open-hm80: syncing",
+        (Phase::Listening, None) => "open-hm80: listening",
+        (Phase::Listening, Some(Attention::BrokenFirmware)) => "open-hm80: broken firmware, listening only",
+        (Phase::Listening, Some(Attention::Halted)) => "open-hm80: halted, listening only",
+        (Phase::Listening, Some(_)) => "open-hm80: needs attention",
     }
 }
 
@@ -331,14 +331,17 @@ mod tests {
 
     #[test]
     fn tooltip_texts() {
-        assert_eq!(tooltip(Phase::Disconnected, None), "HM80: keyboard not connected");
-        assert_eq!(tooltip(Phase::Busy, None), "HM80: port busy, close HM Driver");
-        assert_eq!(tooltip(Phase::Active, None), "HM80: syncing");
-        assert_eq!(tooltip(Phase::Listening, None), "HM80: listening");
-        assert_eq!(tooltip(Phase::Listening, Some(Attention::NotPaired)), "HM80: needs attention");
-        assert_eq!(tooltip(Phase::Listening, Some(Attention::ProfileCorrupt)), "HM80: needs attention");
-        assert_eq!(tooltip(Phase::Listening, Some(Attention::Halted)), "HM80: halted, listening only");
-        assert_eq!(tooltip(Phase::Listening, Some(Attention::BrokenFirmware)), "HM80: broken firmware, listening only");
+        assert_eq!(tooltip(Phase::Disconnected, None), "open-hm80: keyboard not connected");
+        assert_eq!(tooltip(Phase::Busy, None), "open-hm80: port busy, close HM Driver");
+        assert_eq!(tooltip(Phase::Active, None), "open-hm80: syncing");
+        assert_eq!(tooltip(Phase::Listening, None), "open-hm80: listening");
+        assert_eq!(tooltip(Phase::Listening, Some(Attention::NotPaired)), "open-hm80: needs attention");
+        assert_eq!(tooltip(Phase::Listening, Some(Attention::ProfileCorrupt)), "open-hm80: needs attention");
+        assert_eq!(tooltip(Phase::Listening, Some(Attention::Halted)), "open-hm80: halted, listening only");
+        assert_eq!(
+            tooltip(Phase::Listening, Some(Attention::BrokenFirmware)),
+            "open-hm80: broken firmware, listening only"
+        );
     }
 
     #[test]
