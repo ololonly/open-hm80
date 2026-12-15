@@ -17,6 +17,17 @@
 
 ![The open-hm80 window: the keyboard, its layers and the actuation settings](docs/screenshot.png)
 
+<!-- TODO: record docs/demo.gif, then replace this comment with:
+![Changing actuation with the live travel view](docs/demo.gif)
+-->
+
+## Why not HM Driver
+
+open-hm80 runs in the tray with no window open and, after you pair it once, syncs by itself every time the keyboard
+connects. If your profile is missing or damaged, it stops and asks instead of sending factory defaults. It saves the
+profile atomically, so a crash cannot leave half a file, and keeps the last five backups. It refuses every firmware
+request. And it is open source, so you can check all of this.
+
 ## What it does
 
 - **Actuation and rapid trigger** per key, from 0.1 mm, with a live view of how far each key travels.
