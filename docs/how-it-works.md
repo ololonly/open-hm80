@@ -24,6 +24,49 @@ So the app is built around not doing either by accident:
 - Firmware requests (`0x14` / `0x15`) are never answered, and seeing one stops all replies.
 - The app has no factory profile at all.
 
+## What the app sees, keeps and sends
+
+**From the keyboard.** The heartbeat (`0x01`, about 33 a second) carries the model, the firmware version and the live
+state of one key, the one that moved last:
+
+| bytes | content |
+| --- | --- |
+| 10 | index of the key on the board |
+| 11 | whether it is triggered |
+| 12-13 | current depth, in micrometers |
+| 14-15 | depth where it last released |
+| 16-17 | deepest point of the current press |
+
+There is no text in it, but a key index is enough to tell which key was pressed. Someone who recorded every heartbeat
+could reconstruct much of what was typed. The app does not record them: `Host` holds one report and overwrites it with
+the next, and the window, while open, gets the latest one to draw the live view. It is never written to a file or sent
+over the network. The keyboard sends these reports to whichever program has its serial port open and asserts DTR.
+
+The other packets are about settings: lighting, the global settings block, requests for per-key records, the
+calibration table (and, during a calibration run, each key just measured) and requests for parts of a screen image.
+
+**On disk.** The files are listed in [Using the app](using.md#files). `log.txt` gets these lines only:
+
+- the app's version when it starts;
+- the port, the connection state (listening and why, syncing, halted and why) and the firmware version, when one of
+  them changes;
+- disconnects and serial port errors;
+- update checks that failed, updates being installed and updates that failed;
+- internal errors (Rust panics), with the place in the source code.
+
+No line is written for a key press, and none contains depths or the profile. An internal error's text comes from the
+code that failed and may include a number, such as an index that was out of range.
+
+WebView2, the Windows component that draws the window, keeps its own working files in
+`%LOCALAPPDATA%\io.github.ololonly.open-hm80`.
+
+**Over the network.** The updater is the only network code in the app. It makes two requests, both to this
+repository's GitHub releases: `latest.json`, and the installer when you choose to install an update. They carry no
+identifier and nothing about the keyboard; GitHub sees your IP address, as with any download.
+
+Two things are outside the app's own code. WebView2 is a Microsoft component with its own updates and network
+behaviour. On a PC that does not have it, the installer downloads it from Microsoft; Windows 11 ships with it.
+
 ## Protocol summary
 
 CDC-ACM serial, 32-byte packets: `[cmd][30 bytes][sum of bytes 0..30 & 0xFF]`.

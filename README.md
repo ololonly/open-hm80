@@ -44,6 +44,16 @@ Works with the HM80 (model `m14a`, USB `c019:1234`) on firmware 2.5.9.
 Closing the window keeps the app in the tray. Quit from the tray menu ends it; the keyboard keeps working on the
 settings it stores.
 
+### Why the installer isn't signed
+
+The project has no code-signing certificate, so Windows cannot name a publisher. What you can check instead:
+
+- Every release is built on GitHub by the public [release workflow](.github/workflows/release.yml) from the tagged
+  commit, not on someone's computer.
+- Updates are signed with a separate key (minisign). The app installs an update only if the signature matches the
+  public key built into it. This does not cover the first installer you download by hand.
+- VirusTotal scan of the latest installer: _link to be added_ <!-- TODO: VirusTotal link, update it per release -->
+
 ## Careful by design
 
 The HM80 trusts whatever the host tells it, which is how a driver can leave it unusable or wipe its settings.
@@ -56,11 +66,30 @@ open-hm80 is built around not doing that:
 
 More in [How it works](docs/how-it-works.md).
 
+## Privacy
+
+- **What it reads.** The keyboard reports its model, firmware, settings and calibration. About 33 times a second it
+  also reports which key moved last and how deep it is. The app needs that for the live view. A recording of it could
+  reveal what you type, so the app makes none: it keeps only the latest report, in memory.
+- **What it stores.** Your profile and its backups, the pairing, the app's settings and a short log, all in
+  `%APPDATA%\io.github.ololonly.open-hm80`. The log has connection events and errors, not key presses or your profile.
+- **What it sends.** Nothing about you or the keyboard. It contacts only GitHub, to check this repository's releases
+  for an update and to download one if you choose to install it. The check can be turned off in the tray menu.
+- **No telemetry**, no accounts, no crash reports.
+
+Details, with the exact fields: [What the app sees, keeps and sends](docs/how-it-works.md#what-the-app-sees-keeps-and-sends).
+
 ## Documentation
 
 - [Using the app](docs/using.md): pairing, files and backups, the tray, updates, start with Windows.
 - [How it works](docs/how-it-works.md): the safety model and the serial protocol.
 - [Development](docs/development.md): building from source, tests, repository layout, releases.
+
+## How this was built
+
+The protocol comes from bvlthvzvr's HM80Driver. Development was AI-assisted (Claude Code), under the safety rules in
+[CLAUDE.md](CLAUDE.md). Code changes go through CI, which runs `cargo fmt`, `clippy -D warnings` and the test suites,
+including tests against reference vectors from HM80Driver.
 
 ## Credits
 
