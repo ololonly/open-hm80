@@ -40,10 +40,10 @@ Tested on **one keyboard**: an HM80 (model `m14a`, USB `c019:1234`) on firmware 
 | 2.5.8 | Refused. HM80Driver's author found this build broken, so the app only listens. |
 | Any other | Warns that the version is unverified and needs an extra confirmation before it syncs. |
 
-**Other boards are not supported**, including other SikaKeyb boards that use HM Driver, such as the HM66 and CK75. The app looks only for
-USB `c019:1234` and never opens another device's port. If a board has that USB ID but reports a model other than
-`m14a`, the app listens and never answers it. The window does not explain this yet: it keeps saying that it is
-waiting for a few consistent heartbeats.
+**Other boards are not supported**, including other SikaKeyb boards that use HM Driver, such as the HM66 and CK75.
+The app looks only for USB `c019:1234` and never opens another device's port. If a board has that USB ID but reports
+a model other than `m14a`, the app listens and never answers it. The window does not explain this yet: it keeps
+saying that it is waiting for a few consistent heartbeats.
 
 ### Help test it
 
