@@ -116,6 +116,10 @@ So every commit follows [Conventional Commits](https://www.conventionalcommits.o
 on `main`; a PR title is a plain sentence without a prefix, or the changelog entry repeats. While the version is 0.x, `feat` and breaking changes bump the minor version and `fix` and `perf` the
 patch version; other types do not make a release on their own.
 
+After the installer is published, a separate job uploads it to VirusTotal (repository secret `VT_API_KEY`, the key of a
+free VirusTotal account) and adds the scan link and the SHA-256 to the release notes. If that job fails, the release is
+still complete; re-run the failed job.
+
 To test the installer build without a release, run the Release workflow by hand (Actions → Release → Run
 workflow); the installer is attached to the run as an artifact.
 
