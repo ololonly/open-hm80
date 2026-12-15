@@ -1,0 +1,72 @@
+name: Compatibility report
+description: How open-hm80 behaves with your keyboard or firmware version, good or bad
+title: "Compatibility: "
+body:
+  - type: markdown
+    attributes:
+      value: Please do not change your keyboard's firmware just to test.
+  - type: input
+    id: board
+    attributes:
+      label: Board model
+      placeholder: HM80
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Keyboard firmware
+      description: The first line of the tray menu shows it as "fw". Write "not shown" if it is not there.
+      placeholder: 2.5.9
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Click the "i" button in the window's header; the version is at the bottom.
+      placeholder: 0.11.0
+    validations:
+      required: true
+  - type: input
+    id: usb-id
+    attributes:
+      label: USB ID
+      description: >-
+        Needed for boards other than the HM80. Device Manager, Ports (COM & LPT), the keyboard's port, Properties,
+        Details, Hardware Ids.
+      placeholder: VID_C019 PID_1234
+  - type: dropdown
+    id: pairing
+    attributes:
+      label: Did the pairing screen show the firmware version?
+      options:
+        - "Yes"
+        - "No, it kept waiting for heartbeats"
+        - "No, the keyboard was not found"
+        - Something else (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: syncing
+    attributes:
+      label: Did syncing start after you confirmed?
+      options:
+        - "Yes"
+        - "No"
+        - I did not confirm, or could not
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What works and what does not
+  - type: textarea
+    id: log
+    attributes:
+      label: log.txt
+      description: >-
+        Drag the file here. It is in %APPDATA%\io.github.ololonly.open-hm80 (paste that into Explorer's address bar).
+        It holds connection events and errors, no key presses and no profile. If there is no file, say so.
+    validations:
+      required: true
