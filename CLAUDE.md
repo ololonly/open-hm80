@@ -110,8 +110,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   tray icon (`Look`: syncing, listening, attention, stopped, offline; PNGs in `src-tauri/icons/tray`, embedded with
   `include_image!`), the menu's disabled status line (`status_line`, upload progress in 5% steps) and "open the window
   when a decision is needed" follow published snapshots, each changed on the main thread only when it differs. The
-  app and tray icons are drawn as SVGs next to their PNGs (`src-tauri/icons`) after the mockup; the tray icons and
-  the status line are not yet seen on screen. Single instance uses the official
+  app and tray icons are drawn as SVGs next to their PNGs (`src-tauri/icons`) after the mockup. The user has seen the tray
+  icons and tooltips on screen; the status line is not confirmed yet. Single instance uses the official
   plugin; autostart (`--autostart` = no window) uses the `auto-launch` crate directly in `CurrentUser` mode (the
   Tauri plugin writes under HKLM when elevated), both driven from Rust only. Not yet verified on screen.
   Key remapping (`assign_action` / `restore_keys`, catalog in `hm80-core` `CATALOG`) goes through `Core::edit`, which
@@ -163,8 +163,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   `settings.json` in the data folder (`store::load_auto_update`, missing or unreadable = on). The dialog plugin stays
   for the Export save dialog and the autostart error. The window is created hidden with the app's background colour
   and shown when its page has loaded (`tray.rs`), so it never flashes white. Seen by the user in the app: the check
-  and the setting from the tray, the hidden diagnostics, the window opening without a flash. An offer, a download and an install have not been seen (no newer
-  release yet).
+  and the setting from the tray, the hidden diagnostics, the window opening without a flash, an offer, a download with progress and an install
+  (the installer shows its own small progress window: `installMode` is `passive`).
 - `.github/workflows/ci.yml` — fmt, clippy (pedantic, `-D warnings`), cargo test, frontend tests and build. It runs
   only on PRs that touch the paths listed under `on.pull_request.paths`. When a file or folder that the build or
   the tests read is added, renamed or moved (a new crate, a config file, a fixtures folder), update that list in
