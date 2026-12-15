@@ -17,10 +17,6 @@
 
 ![The open-hm80 window: the keyboard, its layers and the actuation settings](docs/screenshot.png)
 
-<!-- TODO: record docs/demo.gif, then replace this comment with:
-![Changing actuation with the live travel view](docs/demo.gif)
--->
-
 ## Why not HM Driver
 
 open-hm80 runs in the tray with no window open and, after you pair it once, syncs by itself every time the keyboard
