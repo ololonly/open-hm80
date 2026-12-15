@@ -49,7 +49,7 @@ updates and Quit. Quit ends the app; the keyboard keeps working on the settings 
 in short: syncing, listening, needs attention, broken firmware or halted (listening only), port busy (close HM
 Driver), or keyboard not connected. The icon carries a badge: teal while syncing, an amber ring while only listening,
 amber "!" when a decision is needed, red "×" when the port is busy, the host halted or the firmware is the broken
-build, and the icon is greyed out with no keyboard. Not yet seen on screen. When a decision is needed (not paired, firmware changed, profile
+build, and the icon is greyed out with no keyboard. When a decision is needed (not paired, firmware changed, profile
 missing, unreadable or changed outside the app) and no window is open, the app opens it once; it does not reopen
 it for the same reason after you close it.
 
@@ -75,7 +75,7 @@ progress and reopens after the update if it was open when you pressed Install. L
 version until the app restarts or you check by hand; the tray item still leads to it. A failed background check (offline, no
 release file yet, a bad signature) changes nothing and says nothing; a check you started shows the error in the strip.
 Installing is refused while an imported profile waits for confirmation, while calibrating and during a screen upload;
-the window says why. Development builds never update. Not yet seen in the installed app.
+the window says why. Development builds never update.
 
 ## Start with Windows
 

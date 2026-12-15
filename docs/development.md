@@ -27,8 +27,7 @@ Screen section uploads a still image (PNG, JPG or BMP) or an animated GIF (up to
 down to fit 240×135, to the keyboard's screen, with a preview, the reference driver's time estimate, a progress bar
 with the elapsed time and the seconds since the keyboard last asked for data, Cancel upload, and how the upload ended;
 the keyboard erases its stored image first, and closing the window or quitting cancels the upload. Screen upload of
-still images and animated GIFs is verified on hardware; the redone Calibration and Screen panels are not yet verified
-on screen.
+still images and animated GIFs is verified on hardware.
 
 The window has a header and two columns. The header shows a status pill (Syncing, Listening only, Not connected,
 Port busy, Calibrating, Uploading image, Wants firmware, Stopped) with a line saying why, Import .hmc… and Export
