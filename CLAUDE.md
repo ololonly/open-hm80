@@ -100,8 +100,8 @@ Therefore, and not to be weakened for convenience or simpler code:
   takes packets the `Host` built.
 - `src-tauri` — the desktop app. The monitor thread runs `serve` with a fresh `Host` per connection; `sync.rs`
   holds the profile store (`store.rs`, `%APPDATA%\<identifier>\profile.hmc` + backups), the pairing record
-  and the pure `decide()` that alone activates; commands validate everything. Listening is hardware-verified;
-  pairing and syncing are not yet. A panic in the monitor thread is caught per connection (`monitor.rs`): the port is
+  and the pure `decide()` that alone activates; commands validate everything. Listening, pairing
+  and syncing are hardware-verified. A panic in the monitor thread is caught per connection (`monitor.rs`): the port is
   dropped, the core is told it disconnected, the window gets an error and the loop reconnects in listen mode through
   the same `decide()`; `log.rs` appends connection events, update failures and panics (with location, from a panic
   hook) to `log.txt` in the data folder, rotated once to `log.old` at 256 KiB. Neither the recovery nor the log has
